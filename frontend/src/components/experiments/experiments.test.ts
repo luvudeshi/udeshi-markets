@@ -35,6 +35,8 @@ describe("experiment formatting", () => {
         parameters: { "population.market_makers": 3, "environment.volatility": 0.04 },
       }),
     ).toBe("3 market makers, volatility 0.04");
+    const none = { "environment.news_per_hour": 0 };
+    expect(pointName({ label: "x", parameters: none })).toBe("no announcements an hour");
   });
 
   it("knows which experiments are still active", () => {

@@ -38,10 +38,15 @@ export function pnlSentence(standings: readonly Standing[]): string {
 /** Fundamental traders act on a gap of about this many percent (their default threshold). */
 const ACTED_ON_PERCENT = 0.3;
 
-export function premiumSentence(premium: number | null): string {
+/** ``corrected``: whether this market has fundamental traders to act on a gap. */
+export function premiumSentence(premium: number | null, corrected = true): string {
   if (premium === null) return "One side of the book is empty, so there is no midprice now.";
   if (Math.abs(premium) < ACTED_ON_PERCENT) {
     return "The price is close to what the asset is worth, a value the traders can only estimate.";
+  }
+  if (!corrected) {
+    const side = premium > 0 ? "above" : "below";
+    return `The price is ${side} what the asset is worth, and no trader here estimates that value.`;
   }
   return premium > 0
     ? "The price is above what the asset is worth. Fundamental traders who notice will sell."

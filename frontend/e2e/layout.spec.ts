@@ -62,6 +62,7 @@ test.describe("on a phone", () => {
       Tape: page.getByTestId("trade-tape"),
       Trade: page.getByTestId("order-ticket"),
       Agents: page.getByTestId("leaderboard"),
+      Analytics: page.getByTestId("analytics-charts"),
       News: page.getByTestId("news"),
     };
     await expect(page.getByTestId("sim-resume")).toBeInViewport();
@@ -536,7 +537,13 @@ test("the pages pass axe's WCAG A and AA rules", async ({ page, request }) => {
   expect(await violations(page)).toEqual([]);
   await page.getByRole("tab", { name: "Order entry" }).click();
   expect(await violations(page)).toEqual([]);
+  await page.getByRole("tab", { name: "Analytics" }).click();
+  await expect(page.getByTestId("pnl-label").first()).toBeVisible();
+  expect(await violations(page)).toEqual([]);
   await page.goto("/experiments");
+  await expect(page.getByTestId("question").first()).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await page.getByRole("tab", { name: "Design your own" }).click();
   await expect(page.getByTestId("experiment-form")).toBeVisible();
   expect(await violations(page)).toEqual([]);
 });

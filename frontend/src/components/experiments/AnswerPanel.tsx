@@ -7,7 +7,14 @@ import { useElementSize } from "@/components/ui/useElementSize";
 import { fmtNumber } from "@/lib/format";
 import type { ExperimentOut, ExperimentPointOut, RunOut } from "@/lib/types";
 
-import { fmtMetric, isActive, metricLabel, settingShort, settingValue } from "./format";
+import {
+  fmtMetric,
+  isActive,
+  metricLabel,
+  settingName,
+  settingShort,
+  settingValue,
+} from "./format";
 import { ErrorNote } from "./parts";
 import { useAsk } from "./QuestionBand";
 import {
@@ -192,6 +199,11 @@ function MeansChart({
               </text>
             </g>
           ))}
+          {columns.some(({ label }) => band < 7 * label.length) && (
+            <text x={4} y={height - 7} fill="var(--color-faint)" className="text-2xs">
+              {settingName(setting.path)}
+            </text>
+          )}
           <polyline
             points={means.join(" ")}
             fill="none"

@@ -117,6 +117,7 @@ describe("the sentences", () => {
   it("follow the sign, and say when there is nothing to say", () => {
     expect(premiumSentence(0.8)).toContain("above");
     expect(premiumSentence(-0.8)).toContain("below");
+    expect(premiumSentence(3, false)).toContain("no trader here estimates");
     expect(premiumSentence(0.1)).toContain("close");
     expect(premiumSentence(null)).toContain("no midprice");
     expect(imbalanceSentence(0.5)).toContain("bought than sold");

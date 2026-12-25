@@ -138,7 +138,7 @@ export function Leaderboard({ filter }: { filter: StrategyFilter }) {
   };
 
   return (
-    <div data-testid="leaderboard">
+    <div className="h-full overflow-auto lg:overscroll-contain" data-testid="leaderboard">
       {agents.length === 0 ? (
         <SkeletonRows
           rows={14}

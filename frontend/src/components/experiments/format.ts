@@ -93,7 +93,7 @@ interface Setting {
 
 const counted = (name: string, noun: string): Setting => ({
   name,
-  value: (count) => `${count} ${count === 1 ? noun : `${noun}s`}`,
+  value: (count) => `${count === 0 ? "no" : count} ${count === 1 ? noun : `${noun}s`}`,
 });
 const named = (name: string): Setting => ({
   name,
@@ -101,7 +101,7 @@ const named = (name: string): Setting => ({
 });
 const hourly = (name: string, noun: string): Setting => ({
   name,
-  value: (rate) => `${rate} ${rate === 1 ? noun : `${noun}s`} an hour`,
+  value: (rate) => `${rate === 0 ? "no" : rate} ${rate === 1 ? noun : `${noun}s`} an hour`,
 });
 
 /** The settings an experiment can vary (ExperimentIn.sweep paths), in words. */

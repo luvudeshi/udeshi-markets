@@ -12,6 +12,7 @@ test("a sweep runs in the background, then is summarised, plotted and compared",
   test.setTimeout(180_000);
   const name = `e2e sweep ${Date.now()}`;
   await page.goto("/experiments");
+  await page.getByRole("tab", { name: "Design your own" }).click();
 
   const form = page.getByTestId("experiment-form");
   const fill = (label: string, value: string) =>
@@ -24,7 +25,7 @@ test("a sweep runs in the background, then is summarised, plotted and compared",
   await fill("Momentum", "1");
   await fill("Fundamental", "1");
   await fill("Pairs", "0");
-  await form.getByRole("button", { name: "+ Add sweep" }).click();
+  await form.getByRole("button", { name: "+ Add a setting" }).click();
   await expect(form.getByLabel("Sweep setting 1")).toHaveValue("population.market_makers");
   await form.getByLabel("Sweep values 1").fill("1, 3");
   await page.getByTestId("experiment-create").click();
@@ -120,6 +121,7 @@ test("a sweep runs in the background, then is summarised, plotted and compared",
 
 test("the backend's validation errors are shown with the form", async ({ page }) => {
   await page.goto("/experiments");
+  await page.getByRole("tab", { name: "Design your own" }).click();
   const form = page.getByTestId("experiment-form");
   await form.getByLabel("Runs", { exact: true }).fill("0");
   await page.getByTestId("experiment-create").click();
@@ -129,7 +131,7 @@ test("the backend's validation errors are shown with the form", async ({ page })
 
   // A sweep value that is not a number is caught before anything is sent.
   await form.getByLabel("Runs", { exact: true }).fill("2");
-  await form.getByRole("button", { name: "+ Add sweep" }).click();
+  await form.getByRole("button", { name: "+ Add a setting" }).click();
   await form.getByLabel("Sweep values 1").fill("1, many");
   await page.getByTestId("experiment-create").click();
   await expect(error).toContainText("values must be numbers");
@@ -156,4 +158,72 @@ test("an experiment is deleted only after confirming", async ({ page, request })
   await expect(row).toHaveCount(0);
   const gone = await request.get(`${API_URL}/api/experiments/${experiment.id}`);
   expect(gone.status()).toBe(404);
+});
+
+test("a question is asked in one click and answered in words", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await page.goto("/experiments");
+  const title = "Do more market makers tighten the spread?";
+  const card = page.getByTestId("question").filter({ hasText: title });
+  await card.getByRole("button", { name: `Run it: ${title}` }).click();
+  await expect(card).toHaveAttribute("data-status", "completed", { timeout: 150_000 });
+
+  const experiments = await getJson<ExperimentOut[]>(request, "/api/experiments");
+  const asked = experiments.find((experiment) => experiment.name === title);
+  if (asked === undefined) throw new Error("the question was not asked");
+  expect(asked.runs_total).toBe(30);
+  const result = await getJson<ComparisonResultOut>(
+    request,
+    `/api/experiments/compare?a=${asked.id}&b=${asked.id}&point_a=0&point_b=2`,
+  );
+  const spread = result.metrics.find((metric) => metric.metric === "spread_bps");
+  await expect(card.getByTestId("question-answer")).toHaveText(
+    `Yes ${fmtMetric(spread?.mean_a)} → ${fmtMetric(spread?.mean_b)} bps`,
+  );
+  const answer = page.getByTestId("answer");
+  await expect(answer.getByTestId("answer-verdict")).toHaveText("Yes");
+  await expect(answer.getByTestId("answer-finding")).toHaveText(
+    `The spread averaged ${fmtMetric(spread?.mean_b)} bps with 15 market makers, against ` +
+      `${fmtMetric(spread?.mean_a)} bps with 2 market makers.`,
+  );
+  await expect(answer.getByTestId("answer-chart")).toHaveAttribute("data-metric", "spread_bps");
+
+  // The answer is there for whoever comes next.
+  await page.reload();
+  await expect(card.getByTestId("question-answer")).toContainText("Yes");
+});
+
+test("a refused question says why", async ({ page }) => {
+  await page.route("**/api/experiments", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({
+      status: 429,
+      json: { error: { code: "queue_full", message: "4 experiments are already waiting" } },
+    });
+  });
+  await page.goto("/experiments");
+  await page
+    .getByTestId("question")
+    .getByRole("button", { name: /^Run it: Does news/ })
+    .click();
+  await expect(page.getByTestId("toast")).toContainText("4 experiments are already waiting");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test("an answered question leads to its answer", async ({ page }) => {
+    await page.goto("/experiments");
+    const card = page.getByTestId("question").filter({ hasText: "tighten the spread" });
+    await card.getByRole("button").tap(); // Asked by the test above.
+    await expect(page.getByTestId("answer-verdict")).toBeInViewport();
+    await page.waitForTimeout(600); // The scroll has ended.
+    expect((await page.getByTestId("answer").boundingBox())!.y).toBeLessThan(120);
+    expect(
+      await page.evaluate(() => {
+        const main = document.querySelector("main")!;
+        return main.scrollWidth - main.clientWidth;
+      }),
+    ).toBe(0);
+  });
 });

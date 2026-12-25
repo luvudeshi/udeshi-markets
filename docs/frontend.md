@@ -19,8 +19,8 @@ allows `http://localhost:3000` and `http://127.0.0.1:3000`).
 
 | Route | Contents |
 | --- | --- |
-| `/` | The terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
-| `/experiments` | The experiment dashboard: create experiments (with sweeps), follow their progress, inspect each metric's distribution per sweep point, and compare two points with Welch's t-test. |
+| `/` | The terminal: market overview and news · price chart and leaderboard or analytics · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
+| `/experiments` | Questions one click puts to the market ("Do more market makers tighten the spread?"), each answered in words and a chart; then every experiment, a form for your own (with sweeps), each metric's distribution per setting tried, and Welch's t-test between any two. |
 
 ![The terminal](images/terminal.png)
 
@@ -31,9 +31,9 @@ The terminal fits the window, and each panel scrolls on its own. Only a window t
 
 | Width | Layout |
 | --- | --- |
-| Below 768 px | Symbol chips, the chart, then one panel at a time behind the tabs Book / Tape / Trade / Agents / News. Speed, step, new simulation and the way to the experiments move into the menu, which opens as a sheet. |
-| 768–1023 px | Symbol chips; chart and book side by side; under them one of Agents / News / Markets, and the tape or the ticket. |
-| 1024–1759 px | Three columns: markets and news, chart and leaderboard, book and (in tabs) tape or ticket. |
+| Below 768 px | Symbol chips, the chart, then one panel at a time behind the tabs Book / Tape / Trade / Agents / Analytics / News. Speed, step, new simulation and the way to the experiments move into the menu, which opens as a sheet. |
+| 768–1023 px | Symbol chips; chart and book side by side; under them one of Agents / Analytics / News / Markets, and the tape or the ticket. |
+| 1024–1759 px | Three columns: markets and news, chart and (in tabs) leaderboard or analytics, book and (in tabs) tape or ticket. |
 | From 1760 px | The tape gets a fourth column, and the ticket stays in view under the book. |
 
 `components/shell/view-store.ts` holds which panels are in front. `useView.getState().show("trade")`
@@ -59,7 +59,9 @@ zooms the page into smaller ones): the `touch:` variant in `globals.css`.
 | Order entry | `components/ticket/` | Limit and market orders as the API user (participant 1,000,000): the exchange's answer with every fill, and the user's resting orders with cancel buttons. |
 | News | `components/news/` | Published news, newest first, with sentiment and log impact. |
 | Leaderboard | `components/leaderboard/` | Every participant's P&L, return, inventory, trades and Sharpe ratio, sortable and filterable by strategy; a row opens the participant's detail (positions, open and recent orders, activity, strategy measures). |
-| Experiments | `components/experiments/` | The form (with a sweep editor), the list with progress, the selected experiment's distribution chart (per sweep point: p05–p95 box, min–max whiskers, median, mean with its 95% interval, and every run as a dot), its points and summary tables, and a Welch comparison of any two points, with CSV downloads. |
+| Analytics | `components/analytics/` | How the run got where it is: P&L by strategy (per agent or in total) with a label at each line's end, and for the selected market its price against the hidden value, spread, balance of the book and volatility, each with its value and a sentence on what it means. A pointer, a finger or the arrow keys move one crosshair through all of them. |
+| Watching | `components/watch/` | One agent, from its row or its detail: every trade of its that the server still has is an arrowhead on the chart (up: bought, down: sold) while the others fade, the tape marks them and can list them alone, and a chip says how the agent stands. |
+| Experiments | `components/experiments/` | The questions (`questions.ts`) with their answers, the list with progress, the form (with an editor for the settings to vary), and for the selected experiment: what it found, its first setting against its last, in words and as averages with 95% intervals; its distribution chart (per sweep point: p05–p95 box, min–max whiskers, median, mean with its 95% interval, and every run as a dot), its settings and summary tables, and a Welch comparison of any two, with CSV downloads. |
 
 ![The experiment dashboard](images/experiments.png)
 
@@ -134,7 +136,8 @@ flowchart LR
   application takes both over.
 * **REST for everything else.** Panels fetch what the stream does not carry with `usePoll`
   (`src/lib/hooks.ts`). Examples:
-  * live analytics;
+  * live analytics and their curves (every 2 s while in view, and only the new points:
+    `components/analytics/useTimeseries.ts`);
   * an agent's detail;
   * the API user's open orders;
   * experiments.
@@ -165,6 +168,9 @@ derived number, the backend provides it:
 | Depth bars and the depth chart | `cumulative_quantity` on every book level, added to the API for this |
 | Candles at 5 s, 1 m, …, and the one still forming | `bars` messages at the chart's interval, and `GET /api/markets/{symbol}/history?interval_seconds=`: both aggregate on the server |
 | Volatility per hour | `GET /api/simulations/{id}/analytics` |
+| Every curve of the analytics view, and the values beside them | `GET /api/simulations/{id}/timeseries` |
+| A watched agent's trades | `GET /api/markets/{symbol}/trades?participant_id=` |
+| Whether a question's answer is yes, no or unclear | the sign of `difference` and `p_value` (below 0.05) from `/compare` |
 | Buyer and seller on the tape | `buyer` / `seller` on every trade, the API's observer tape |
 | A news item's effect | `change_percent` on every news item ((e^impact − 1) × 100, next to the log `impact`) |
 | P&L, return, inventory, Sharpe | the `agents` message (`AgentOut`) |
@@ -215,7 +221,7 @@ size is what is left to cut.
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, formatting, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
+| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, formatting, the analytics' curves and sentences, the questions and their answers, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
 | End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
 | Static | ESLint (Next's core-web-vitals and TypeScript rules, no warnings), `tsc --strict` with `noUncheckedIndexedAccess`, Prettier | |
 
@@ -235,6 +241,10 @@ at a time: they share one backend, and the terminal opens the most recent simula
 
   Text is at least 5.3:1 against a panel (`text` 14.8:1, `muted` 7.7:1, `faint` 5.3:1), and
   input outlines 3.3:1. `rule` is for lines and dots only.
+  Each strategy has a colour of its own (`--color-strategy-*`), the same in the leaderboard, the
+  analytics and the watch chip; you are the accent. Every pair of the five is at least 11 apart
+  (OKLab distance, x100) as simulated for red- and green-blind readers and 18 for everyone else,
+  all are at least 3:1 on a panel, and a name or code always stands beside them.
 * **Type.** IBM Plex Sans for text, IBM Plex Mono with tabular figures for every number.
   Numbers are right-aligned and use the instrument's tick decimals. Four sizes: 11 px labels
   and notes, 12 px data, 13 px figures, and 18 px for the midprice, the largest number on
@@ -297,10 +307,13 @@ book and the tape moving with the market, not from the page loading, so it grows
 * **Polling where the stream has nothing.** Analytics, the market totals, open orders, agent
   details and experiments are polled over REST (every 1–5 s while something changes), not
   pushed.
-* **Live analytics get dearer as a run grows.** The backend recomputes them over the whole
-  run on every request: about 35 ms at 30 simulated minutes, 200 ms at 2 hours. Polling every
-  5 s keeps that small at the default length. Incremental analytics are Phase 6 work.
-* **The chart shows recent trades only.** It draws trade dots for the 200 most recent trades
+* **The analytics' curves thin out.** The server keeps at most 512 points a run, one a simulated
+  second at first and one every 4 s after half an hour, so what happens between two points of a
+  long run is not drawn. Prices are drawn as they were at each point; spread, balance and
+  volatility over the minute before it.
+* **A watched agent's older trades** go when the server's tape does (its last 10,000 trades per
+  market), and at most the last 1,000 of them are drawn.
+* **The chart shows recent trades only**, but for a watched agent. It draws trade dots for the 200 most recent trades
   per symbol that the store keeps, and the tape lists the latest 100.
 * **Autoscaling follows the candles.** The fundamental-value line can lie outside the visible
   price range; the legend always shows its value.

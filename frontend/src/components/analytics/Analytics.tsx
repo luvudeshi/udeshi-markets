@@ -162,7 +162,10 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
         }
         value={premium === null ? DASH : `${fmtPercent(premium)}`}
         detail="vs value"
-        sentence={premiumSentence(latest(market?.premium_percent))}
+        sentence={premiumSentence(
+          latest(market?.premium_percent),
+          curves.some(({ strategy }) => strategy === "fundamental"),
+        )}
         testId="analytics-price"
       >
         <TimeChart
