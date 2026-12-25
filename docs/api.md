@@ -318,7 +318,7 @@ stored per run, not the full time series.
    | `news` | One published news item (the fields of `GET /api/news`), for subscribed symbols. It comes before the book and trade updates of the same tick. |
    | `event` | Something a visitor did ([Events](#events)): `kind` (the event's own type: `type` names the message), `id`, `time_seconds`, `symbol` and the rest of the response there. It comes before everything it caused, and is sent again, with the same `id`, whenever it has a new reaction; market-wide events go to every client. |
    | `agents` | The leaderboard: every participant, as in `GET /api/agents`. Sent at most once per second of wall time (and once more with the final standings when the run ends), only when something in it changed, and only for simulations with agents or a market environment. |
-   | `closed` | The simulation was deleted; the server then closes the socket. |
+   | `closed` | The simulation was deleted; the server then closes the socket. With a `code` and a `reason`, the stream was refused (see 4). |
 
 3. **No silent gaps.** Each client has a bounded buffer, so a slow client cannot stall the
    market or grow server memory. Updates are queued one tick's batch at a time. When a client's
@@ -327,7 +327,9 @@ stored per run, not the full time series.
    snapshot after a reset (trade ids restart at 1) and at the end of a warm-up.
 4. **Close codes.** The server accepts the connection, then closes it with code `4404` for an
    unknown simulation, `4400` for an unknown symbol, or `4429` when the simulation or the server
-   already serves as many streams as it may, with a reason. (Closing before accepting
+   already serves as many streams as it may, with a reason. Before the close it sends
+   `{"type": "closed", "code": …, "reason": …}`: some proxies, Render's among them, pass on
+   messages but not the server's close, so take the message as the end. (Closing before accepting
    would reach clients as a bare HTTP 403.) Client messages, text or binary, are ignored.
 
 ### Compact format

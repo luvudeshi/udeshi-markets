@@ -81,7 +81,8 @@ export type BarsMessage = {
 };
 export type NewsMessage = { type: "news" } & NewsOut;
 export type EventMessage = { type: "event" } & VisitorEvent;
-export type ClosedMessage = { type: "closed" };
+/** The simulation was deleted; with a ``code`` (a close code), the stream was refused. */
+export type ClosedMessage = { type: "closed"; code?: number; reason?: string };
 
 export type StreamMessage =
   | SnapshotMessage

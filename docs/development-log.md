@@ -606,6 +606,10 @@ waves, first the API and the kernel, then the terminal's features on top of them
   crosshair now goes when the finger lifts.
 * **CDP's `synthesizeScrollGesture` does not move the finger in Chromium on Linux**, only down and
   up. The swipe tests send the touches themselves.
+* **Render's proxy passes on the server's WebSocket messages but not its close.** A visitor whose
+  market a restart had wiped waited for ever at "Waking the exchange". Only the live site showed
+  it. A refusal is now a `closed` message with the code and reason, sent before the close, and
+  the terminal takes the message as the end.
 
 **Not verified:** real phones, Safari, Firefox and screen readers.
 

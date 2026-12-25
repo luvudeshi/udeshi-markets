@@ -8,12 +8,13 @@
  *   connection with a snapshot, which replaces whatever the client held, so nothing is lost.
  * - It is not retried when the server says the simulation or a symbol does not exist (close
  *   codes 4404 and 4400), that it already has as many viewers as it may (4429), or that the
- *   simulation was deleted (a `closed` message).
+ *   simulation was deleted. A `closed` message says each of these too, and is enough: a proxy
+ *   may never pass on the server's close.
  * - `pause()` closes it until `resume()`: a hidden tab needs no stream.
  */
 import { takeEarlySocket } from "../early";
 import { MANUAL_TRADER_ID } from "../types";
-import { parseFrame, type StreamMessage } from "./messages";
+import { parseFrame, type ClosedMessage, type StreamMessage } from "./messages";
 
 export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting" | "paused" | "closed";
 
@@ -181,6 +182,7 @@ export class StreamConnection {
       if (messages.length === 0) return;
       this.buffer.push(...messages);
       let urgent = false;
+      let closed: ClosedMessage | null = null;
       for (const message of messages) {
         if (message.type === "snapshot") {
           this.attempt = 0;
@@ -190,12 +192,16 @@ export class StreamConnection {
           this.serverFocus = { symbol, intervalSeconds: interval_seconds };
           if (this.focus !== requested) this.sendFocus(); // It changed while connecting.
         } else if (message.type === "closed") {
-          this.ended = true;
+          closed = message;
         }
         urgent = this.isUrgent(message) || urgent;
       }
       if (urgent) this.flush();
       else this.scheduleFlush();
+      if (closed !== null && this.socket === socket) {
+        this.disconnect("ended");
+        this.end(closed.code, closed.reason);
+      }
     };
     socket.onerror = () => {
       // A close event always follows; the retry is decided there.
@@ -206,16 +212,20 @@ export class StreamConnection {
       this.live = false;
       this.flush();
       if (this.stopped) return;
-      if (this.ended || FINAL_CLOSE_CODES.has(event.code)) {
-        this.ended = true;
-        const code = FINAL_CLOSE_CODES.has(event.code) ? event.code : GONE;
-        this.callbacks.onState("closed", event.reason || "the simulation was deleted", code);
+      if (FINAL_CLOSE_CODES.has(event.code)) {
+        this.end(event.code, event.reason);
         return;
       }
       this.callbacks.onState("reconnecting", event.reason || null);
       this.retryTimer = setTimeout(() => this.open(), retryDelay(this.attempt));
       this.attempt += 1;
     };
+  }
+
+  /** The server will not serve this stream again. */
+  private end(code: number = GONE, reason: string = ""): void {
+    this.ended = true;
+    this.callbacks.onState("closed", reason || "the simulation was deleted", code);
   }
 
   /** Whether the user is waiting for this message, so that it must not wait for a batch. */

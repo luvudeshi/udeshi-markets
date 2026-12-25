@@ -556,18 +556,16 @@ def test_stream_ignores_binary_frames(client: TestClient) -> None:
 
 
 def test_stream_rejects_unknown_simulation_and_symbols(client: TestClient) -> None:
-    with (
-        pytest.raises(WebSocketDisconnect) as missing,
-        client.websocket_connect("/api/simulations/nope/stream") as ws,
-    ):
-        receive_json(ws)
+    with client.websocket_connect("/api/simulations/nope/stream") as ws:
+        assert receive_json(ws)["code"] == 4404
+        with pytest.raises(WebSocketDisconnect) as missing:
+            receive_json(ws)
     assert missing.value.code == 4404
     simulation_id = create(client, **ONE_MARKET)["id"]
-    with (
-        pytest.raises(WebSocketDisconnect) as unknown,
-        client.websocket_connect(f"/api/simulations/{simulation_id}/stream?symbols=ZZZ") as ws,
-    ):
-        receive_json(ws)
+    with client.websocket_connect(f"/api/simulations/{simulation_id}/stream?symbols=ZZZ") as ws:
+        assert receive_json(ws)["code"] == 4400
+        with pytest.raises(WebSocketDisconnect) as unknown:
+            receive_json(ws)
     assert unknown.value.code == 4400
 
 

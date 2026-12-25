@@ -251,6 +251,23 @@ describe("StreamConnection", () => {
     expect(deleted.codes.at(-1)).toBe(GONE); // However the socket was closed.
   });
 
+  it("takes the message's word for it when a proxy keeps the close to itself", () => {
+    for (const [message, code, reason] of [
+      [{ type: "closed", code: 4404, reason: "no such market" }, GONE, "no such market"],
+      [{ type: "closed", code: 4429, reason: "too many viewers" }, 4429, "too many viewers"],
+      [{ type: "closed" }, GONE, "the simulation was deleted"],
+    ] as const) {
+      const { connection, sockets, states, codes } = harness();
+      connection.start();
+      sockets[0]!.receive(message);
+      expect(states.at(-1)).toEqual(["closed", reason]);
+      expect(codes.at(-1)).toBe(code);
+      connection.resume();
+      vi.advanceTimersByTime(60_000);
+      expect(sockets).toHaveLength(1);
+    }
+  });
+
   it("stop() closes the socket and never reconnects", () => {
     const { connection, sockets, batches } = harness();
     connection.start();

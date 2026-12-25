@@ -350,6 +350,18 @@ test("a link to a market that is gone leads to the start screen", async ({ page 
   await expect(page).toHaveURL("/");
 });
 
+test("a market that is gone is known to be, though no close comes through", async ({ page }) => {
+  // Render's proxy passes on the server's messages, but not its close.
+  await page.routeWebSocket(/\/stream/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => socket.send(message));
+    server.onClose(() => {});
+  });
+  await page.goto("/?sim=0123456789ab");
+  await expect(page.getByTestId("lost-notice")).toContainText("is gone");
+  await expect(page.getByTestId("quick-start")).toBeVisible();
+});
+
 test("a finished market can be run again, or with another seed", async ({ page, request }) => {
   const { id } = await createSimulation(request, {
     ...SMALL_MARKET,

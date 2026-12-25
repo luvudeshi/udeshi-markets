@@ -343,11 +343,10 @@ def test_browsers_may_send_the_control_key(client: TestClient) -> None:
 
 
 def _refusal(client: TestClient, simulation_id: str) -> tuple[int, str]:
-    with (
-        client.websocket_connect(f"/api/simulations/{simulation_id}/stream") as ws,
-        pytest.raises(WebSocketDisconnect) as closed,
-    ):
-        receive_json(ws)
+    with client.websocket_connect(f"/api/simulations/{simulation_id}/stream") as ws:
+        assert receive_json(ws)["type"] == "closed"
+        with pytest.raises(WebSocketDisconnect) as closed:
+            receive_json(ws)
     return closed.value.code, closed.value.reason
 
 

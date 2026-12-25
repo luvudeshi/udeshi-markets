@@ -32,7 +32,7 @@ from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 
 from udeshi_api.deps import get_sessions_ws
 from udeshi_api.errors import ApiError
-from udeshi_api.hub import Subscriber
+from udeshi_api.hub import Subscriber, encode
 from udeshi_api.sessions import LiveSession, SessionManager
 
 router = APIRouter(tags=["stream"])
@@ -65,12 +65,11 @@ async def stream(
     try:
         session = sessions.get(simulation_id)
     except ApiError as error:
-        await websocket.close(code=CLOSE_UNKNOWN_SIMULATION, reason=error.message)
+        await _refuse(websocket, stream_format, CLOSE_UNKNOWN_SIMULATION, error.message)
         return
     if stream_format not in ("1", "2"):
-        await websocket.close(
-            code=CLOSE_UNKNOWN_FORMAT, reason=f"unknown stream format: {stream_format[:20]}"
-        )
+        reason = f"unknown stream format: {stream_format[:20]}"
+        await _refuse(websocket, stream_format, CLOSE_UNKNOWN_FORMAT, reason)
         return
     compact = stream_format == "2"
     requested: frozenset[str] | None = None
@@ -78,14 +77,13 @@ async def stream(
         requested = frozenset(s.strip() for s in symbols.split(",") if s.strip())
         unknown = sorted(requested - set(session.simulation.config.symbols))
         if unknown:
-            await websocket.close(
-                code=CLOSE_UNKNOWN_SYMBOL, reason=f"unknown symbols: {', '.join(unknown)}"
-            )
+            reason = f"unknown symbols: {', '.join(unknown)}"
+            await _refuse(websocket, stream_format, CLOSE_UNKNOWN_SYMBOL, reason)
             return
     try:
         sessions.check_stream_capacity(session)
     except ApiError as error:
-        await websocket.close(code=CLOSE_TOO_MANY_STREAMS, reason=error.message)
+        await _refuse(websocket, stream_format, CLOSE_TOO_MANY_STREAMS, error.message)
         return
 
     # The subscriber's queue starts with the snapshot.
@@ -112,6 +110,15 @@ async def stream(
         # Starlette reports that as WebSocketDisconnect (or RuntimeError if the close was sent).
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await websocket.close()
+
+
+async def _refuse(websocket: WebSocket, stream_format: str, code: int, reason: str) -> None:
+    """Says why in a message as well as in the close: some proxies (Render's among them) pass on
+    messages but not the server's close, and the client would wait for ever."""
+    message = encode({"type": "closed", "code": code, "reason": reason})
+    with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # The client may have gone.
+        await websocket.send_text(f"[{message}]" if stream_format == "2" else message)
+        await websocket.close(code=code, reason=reason)
 
 
 async def _forward(websocket: WebSocket, subscriber: Subscriber) -> None:

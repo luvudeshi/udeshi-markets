@@ -323,7 +323,12 @@ def test_a_reset_starts_another_run_and_deletion_closes(client: TestClient) -> N
 
 def test_an_unknown_format_is_refused(client: TestClient) -> None:
     simulation_id = paused(client)
+    with client.websocket_connect("/api/simulations/nope/stream?format=2") as ws:
+        [refusal] = frame(ws)
+        assert (refusal["type"], refusal["code"]) == ("closed", 4404)
+        assert receive_close(ws) == 4404
     with client.websocket_connect(path(simulation_id, "format=3")) as ws:
+        assert receive_json(ws)["type"] == "closed"
         with pytest.raises(WebSocketDisconnect) as refused:
             receive_json(ws)
         assert (refused.value.code, refused.value.reason) == (4400, "unknown stream format: 3")

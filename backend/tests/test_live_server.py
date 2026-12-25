@@ -74,8 +74,11 @@ ONE_MARKET = {"instruments": [{"symbol": "ACME", "reference_price": 1.00, "tick_
 def test_close_codes_reach_real_clients(server: str, query: str, code: int, reason: str) -> None:
     simulation_id = post(server, "/api/simulations", ONE_MARKET)["id"]
     url = f"ws://{server}/api/simulations/{query.format(id=simulation_id)}"
-    with connect(url) as ws, pytest.raises(ConnectionClosed) as closed:
-        ws.recv(timeout=10)
+    with connect(url) as ws:
+        # In a message first: a proxy may keep the close to itself.
+        assert receive(ws) == {"type": "closed", "code": code, "reason": reason}
+        with pytest.raises(ConnectionClosed) as closed:
+            ws.recv(timeout=10)
     assert closed.value.rcvd is not None
     assert (closed.value.rcvd.code, closed.value.rcvd.reason) == (code, reason)
 
