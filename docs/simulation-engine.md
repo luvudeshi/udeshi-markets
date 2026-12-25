@@ -170,7 +170,9 @@ a market environment (see [trading-agents.md](trading-agents.md) for its model).
   `ctx.portfolio`. Both views are read-only.
 * **Contexts also offer:**
   * `ctx.activity`, the trading-activity level;
-  * `ctx.mark(i)`, the midprice, else the last trade, else the reference price;
+  * `ctx.mark(i)`, the midprice, else the last trade, else the reference price, exactly
+    (`ctx.mark_float(i)` is the same as a float, for decisions made in floating point);
+  * `ctx.trades_after(i, trade_id)`, the tape's trades newer than one already seen;
   * `ctx.reference_price(i)`;
   * `ctx.fundamental_estimate(i)`, for participants granted a signal: a noisy view of the
     current value only.
@@ -188,12 +190,15 @@ a market environment (see [trading-agents.md](trading-agents.md) for its model).
   produce the same byte stream. Two runs are identical exactly when their digests match. Manual
   API orders are hashed like any other event. A golden digest for a fixed multi-participant scenario is pinned in the
   tests and checked on Linux and macOS in CI.
-* **Random numbers** ([`rng.py`](../python/udeshi_markets/simulation/rng.py)).
+* **Random numbers** ([`rng.py`](../python/udeshi_markets/simulation/rng.py), with the arithmetic
+  in [`random.hpp`](../engine/include/udeshi/random.hpp)).
   * Library-defined distributions such as `random.gauss` or NumPy `Generator` methods may
     change algorithm between versions. The platform maths library (`math.log`) can also differ
     in the last bits between operating systems. Either breaks reproducibility.
   * `DeterministicRng` therefore uses SplitMix64 for raw 64-bit words and builds every
-    distribution from exactly rounded IEEE operations: `+ − × ÷` and `sqrt`.
+    distribution from exactly rounded IEEE operations: `+ − × ÷` and `sqrt`. It runs in C++,
+    built without fused multiply-adds, and the tests compare it bit for bit with the same
+    algorithms in pure Python.
     * The logarithm is its own: `x = m·2ᵉ` with `m ∈ [√½, √2)`, and `ln m = 2·atanh(s)` summed
       in Horner form, smallest term first, with ln 2 split in two parts. It is within 2 ulps of
       a 60-digit reference (a test checks 4,000 inputs, including the hardest ones).

@@ -181,17 +181,20 @@ def growth(results: Result) -> str:
     return "\n".join(lines)
 
 
-def python_kernel(final: Result) -> str:
+def python_kernel(before: Result, after: Result) -> str:
     lines = [
         "| | Events/s | Orders/s | Trades/s | Simulated seconds per second |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
-    for row in final["kernel"]:
-        label = "With the analytics observer" if row["observed"] else "Headless"
-        lines.append(
-            f"| {label} | {row['events_per_second']:,.0f} | {row['orders_per_second']:,.0f} "
-            f"| {row['trades_per_second']:,.0f} | {row['simulated_seconds_per_second']:,.0f} |"
+    rates = ("events", "orders", "trades", "simulated_seconds")
+    for old, new in zip(before["kernel"], after["kernel"], strict=True):
+        if old["digest"] != new["digest"]:
+            raise SystemExit("the kernel results are of different runs")
+        label = "With the analytics observer" if new["observed"] else "Headless"
+        cells = (
+            f"{old[f'{rate}_per_second']:,.0f} → {new[f'{rate}_per_second']:,.0f}" for rate in rates
         )
+        lines.append(f"| {label} | {' | '.join(cells)} |")
     return "\n".join(lines)
 
 
@@ -324,7 +327,7 @@ def main() -> int:
             loaded: Result = json.loads((args.python / f"python-{name}.json").read_text())
             return loaded
 
-        sections["python-kernel"] = python_kernel(load("final"))
+        sections["python-kernel"] = python_kernel(load("kernel-before"), load("kernel-after"))
         sections["python-live"] = python_live(load("before"), load("after"))
     if args.linux is not None:
         sections["linux"] = summary(

@@ -48,7 +48,8 @@ Look-ahead is impossible by construction rather than by discipline:
 
 The kernel books every trade into both participants' portfolios before any callback runs.
 Agents read their own portfolio (`ctx.portfolio`, read-only) and cannot misreport it.
-* **Exact.** Cash and cost bases are rational numbers (`Fraction`). A trade moves exactly
+* **Exact.** Amounts are integers in a unit that divides every tick and the initial cash, average
+  costs are exact fractions, and both are read as `Fraction`s of currency. A trade moves exactly
   q·p·tick of cash, using the tick as the decimal it was written as (0.05, not
   0.05000000000000000277). Cash and shares are conserved exactly across all participants,
   which the tests check after every market run, along with total P&L summing to zero.
