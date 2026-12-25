@@ -80,6 +80,33 @@ test("one button opens a warmed-up market, which a reload returns to", async ({
   await expect(start).toBeVisible();
 });
 
+test("on a slow device too, the chart opens on the newest bars", async ({ page }) => {
+  // Bars that come between the first and the frame that shows it: they were left out of sight.
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      window.setTimeout(() => request(callback), 400) as unknown as number;
+    window.cancelAnimationFrame = (handle) => window.clearTimeout(handle);
+  });
+  await page.goto("/?new");
+  await page.getByTestId("quick-start").click();
+  await expect(page.getByTestId("sim-state")).toHaveText("running");
+  await expect(page.getByTestId("stage")).toHaveCount(0);
+  const box = (await page.getByTestId("chart").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 3);
+  const seconds = (text: string) => text.split(":").reduce((sum, part) => sum * 60 + +part, 0);
+  const pointedAt = page.getByTestId("chart-legend").locator("span").first();
+  const clock = page.getByTestId("sim-clock");
+  await expect
+    .poll(async () => {
+      const [bar, now] = await Promise.all([pointedAt.innerText(), clock.innerText()]);
+      return seconds(now.slice(0, 8)) - seconds(bar.slice(0, 8));
+    })
+    .toBeGreaterThan(20); // The crosshair is on a bar, not on the newest by default.
+  const [bar, now] = await Promise.all([pointedAt.innerText(), clock.innerText()]);
+  expect(seconds(now.slice(0, 8)) - seconds(bar.slice(0, 8))).toBeLessThan(110);
+});
+
 test("a preset opens under its name, and Back leads out of it", async ({ page }) => {
   await page.goto("/");
   await page.locator('[data-testid="preset"][data-preset="thin"]').click();

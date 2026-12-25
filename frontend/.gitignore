@@ -9,3 +9,6 @@ next-env.d.ts
 .env*.local
 .vercel
 .env*
+
+# Written by `next dev` on every start.
+/AGENTS.md

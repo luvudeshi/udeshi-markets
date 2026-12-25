@@ -207,6 +207,8 @@ export function PriceChart({ className = "" }: { className?: string }) {
   const parts = useRef<ChartParts | null>(null);
   /** The simulation, run and interval the visible range was last framed for. */
   const framed = useRef<string | null>(null);
+  /** The animation frame that shows that range, while it is still to come. */
+  const framing = useRef<number | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
 
   useEffect(() => {
@@ -255,6 +257,8 @@ export function PriceChart({ className = "" }: { className?: string }) {
     };
     framed.current = null;
     return () => {
+      if (framing.current !== null) cancelAnimationFrame(framing.current);
+      framing.current = null;
       chart.unsubscribeCrosshairMove(onMove);
       parts.current = null;
       chart.remove();
@@ -269,12 +273,16 @@ export function PriceChart({ className = "" }: { className?: string }) {
     if (switched) current.candles.priceScale().applyOptions({ autoScale: true });
     // Frame the newest bars when an interval is first shown. After that the view is the
     // user's: another symbol has bars at the same times, so it keeps their zoom.
-    if (bars.length > 0 && framed.current !== frame) {
+    // The library takes up a range with its next frame. Bars that come before that, as they do
+    // while a market warms up, would leave the newest outside it, and the chart follows only a
+    // newest bar it shows: so they are framed again.
+    if (bars.length > 0 && (framed.current !== frame || framing.current !== null)) {
       framed.current = frame;
       const span = Math.min(Math.max(bars.length, MIN_FRAMED_BARS), MAX_FRAMED_BARS);
       current.chart
         .timeScale()
         .setVisibleLogicalRange({ from: bars.length - span, to: bars.length - 1 + RIGHT_SLOTS });
+      framing.current ??= requestAnimationFrame(() => (framing.current = null));
     }
   }, [bars, seriesKey, frame]);
 
