@@ -2816,6 +2816,19 @@
             ],
             "description": "The market environment. Omitted: the defaults if agents are requested, otherwise none (no fundamental values, nothing exogenous)."
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A label for lists of simulations.",
+            "title": "Name"
+          },
           "order_latency_ms": {
             "default": 0.0,
             "maximum": 60000.0,
@@ -2837,12 +2850,20 @@
             "maximum": 10000.0,
             "title": "Speed",
             "type": "number"
+          },
+          "warmup_seconds": {
+            "default": 0.0,
+            "description": "Simulated time to run through first, as fast as the server allows, so that the market opens with a history. Must be shorter than ``duration_seconds``.",
+            "maximum": 604800.0,
+            "minimum": 0.0,
+            "title": "Warmup Seconds",
+            "type": "number"
           }
         },
         "title": "SimulationCreate",
         "type": "object"
       },
-      "SimulationOut": {
+      "SimulationCreatedOut": {
         "additionalProperties": false,
         "properties": {
           "active": {
@@ -2864,6 +2885,16 @@
             "title": "Bar Interval Seconds",
             "type": "number"
           },
+          "control_key": {
+            "description": "The simulation's control key, given to its creator only, and only here.",
+            "title": "Control Key",
+            "type": "string"
+          },
+          "controlled": {
+            "description": "True if changing this simulation or trading in it needs its control key, in the ``X-Control-Key`` header.",
+            "title": "Controlled",
+            "type": "boolean"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -2871,6 +2902,18 @@
           "duration_seconds": {
             "title": "Duration Seconds",
             "type": "number"
+          },
+          "effective_speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Simulated seconds per wall-clock second achieved over the last 2 seconds: below ``speed`` when the server cannot keep up. None when not running, warming, idle, or not measured yet.",
+            "title": "Effective Speed"
           },
           "error": {
             "anyOf": [
@@ -2888,6 +2931,11 @@
             "title": "Id",
             "type": "string"
           },
+          "idle": {
+            "description": "True while a running simulation stands still because no stream client watches it (it continues when one connects).",
+            "title": "Idle",
+            "type": "boolean"
+          },
           "initial_cash": {
             "title": "Initial Cash",
             "type": "number"
@@ -2902,6 +2950,18 @@
               }
             ],
             "description": "The market environment (None: none)."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The label given at creation.",
+            "title": "Name"
           },
           "order_latency_ms": {
             "title": "Order Latency Ms",
@@ -2944,6 +3004,20 @@
           "time_seconds": {
             "title": "Time Seconds",
             "type": "number"
+          },
+          "viewers": {
+            "description": "Connected stream clients.",
+            "title": "Viewers",
+            "type": "integer"
+          },
+          "warming": {
+            "description": "True while a running simulation is still in its warm-up. The stream then carries its status only, and a snapshot when the market opens.",
+            "title": "Warming",
+            "type": "boolean"
+          },
+          "warmup_seconds": {
+            "title": "Warmup Seconds",
+            "type": "number"
           }
         },
         "required": [
@@ -2962,7 +3036,195 @@
           "initial_cash",
           "agents",
           "market",
-          "summary"
+          "summary",
+          "name",
+          "warmup_seconds",
+          "warming",
+          "effective_speed",
+          "idle",
+          "viewers",
+          "controlled",
+          "control_key"
+        ],
+        "title": "SimulationCreatedOut",
+        "type": "object"
+      },
+      "SimulationOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "agents": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentsIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent population (None: no agents)."
+          },
+          "bar_interval_seconds": {
+            "title": "Bar Interval Seconds",
+            "type": "number"
+          },
+          "controlled": {
+            "description": "True if changing this simulation or trading in it needs its control key, in the ``X-Control-Key`` header.",
+            "title": "Controlled",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "effective_speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Simulated seconds per wall-clock second achieved over the last 2 seconds: below ``speed`` when the server cannot keep up. None when not running, warming, idle, or not measured yet.",
+            "title": "Effective Speed"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set if the live runner failed.",
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "idle": {
+            "description": "True while a running simulation stands still because no stream client watches it (it continues when one connects).",
+            "title": "Idle",
+            "type": "boolean"
+          },
+          "initial_cash": {
+            "title": "Initial Cash",
+            "type": "number"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The market environment (None: none)."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The label given at creation.",
+            "title": "Name"
+          },
+          "order_latency_ms": {
+            "title": "Order Latency Ms",
+            "type": "number"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "number"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "speed": {
+            "title": "Speed",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "created",
+              "running",
+              "paused",
+              "stopped",
+              "completed",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SimulationSummaryOut"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Symbols",
+            "type": "array"
+          },
+          "time_seconds": {
+            "title": "Time Seconds",
+            "type": "number"
+          },
+          "viewers": {
+            "description": "Connected stream clients.",
+            "title": "Viewers",
+            "type": "integer"
+          },
+          "warming": {
+            "description": "True while a running simulation is still in its warm-up. The stream then carries its status only, and a snapshot when the market opens.",
+            "title": "Warming",
+            "type": "boolean"
+          },
+          "warmup_seconds": {
+            "title": "Warmup Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "active",
+          "created_at",
+          "time_seconds",
+          "duration_seconds",
+          "progress",
+          "speed",
+          "seed",
+          "order_latency_ms",
+          "bar_interval_seconds",
+          "symbols",
+          "initial_cash",
+          "agents",
+          "market",
+          "summary",
+          "name",
+          "warmup_seconds",
+          "warming",
+          "effective_speed",
+          "idle",
+          "viewers",
+          "controlled"
         ],
         "title": "SimulationOut",
         "type": "object"
@@ -4132,6 +4394,24 @@
               "description": "Defaults to the active (most recently created) simulation.",
               "title": "Simulation Id"
             }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
+            }
           }
         ],
         "requestBody": {
@@ -4213,6 +4493,24 @@
               ],
               "description": "Defaults to the active (most recently created) simulation.",
               "title": "Simulation Id"
+            }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
             }
           }
         ],
@@ -4414,6 +4712,7 @@
         ]
       },
       "post": {
+        "description": "Creates a simulation and makes it the active one. The response alone carries its\n``control_key``.",
         "operationId": "create_simulation_api_simulations_post",
         "requestBody": {
           "content": {
@@ -4430,7 +4729,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SimulationOut"
+                  "$ref": "#/components/schemas/SimulationCreatedOut"
                 }
               }
             },
@@ -4464,6 +4763,24 @@
             "schema": {
               "title": "Simulation Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
             }
           }
         ],
@@ -4583,6 +4900,24 @@
               "title": "Simulation Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
+            }
           }
         ],
         "responses": {
@@ -4624,6 +4959,24 @@
             "schema": {
               "title": "Simulation Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
             }
           }
         ],
@@ -4667,6 +5020,24 @@
               "title": "Simulation Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
+            }
           }
         ],
         "responses": {
@@ -4708,6 +5079,24 @@
             "schema": {
               "title": "Simulation Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
             }
           }
         ],
@@ -4761,6 +5150,24 @@
               "title": "Simulation Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
+            }
           }
         ],
         "responses": {
@@ -4802,6 +5209,24 @@
             "schema": {
               "title": "Simulation Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
             }
           }
         ],
@@ -4854,6 +5279,24 @@
             "schema": {
               "title": "Simulation Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
             }
           }
         ],

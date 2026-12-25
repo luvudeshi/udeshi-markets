@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, status
 
-from udeshi_api.deps import Sessions
+from udeshi_api.deps import ControlledMarket, Sessions, SimulationId
 from udeshi_api.errors import ApiError
 from udeshi_api.schemas import (
     MAX_DURATION_SECONDS,
@@ -28,10 +28,6 @@ from udeshi_api.serialization import (
 from udeshi_api.settings import MAX_BOOK_DEPTH
 
 router = APIRouter(prefix="/api/markets", tags=["markets"])
-
-SimulationId = Annotated[
-    str | None, Query(description="Defaults to the active (most recently created) simulation.")
-]
 
 
 @router.get("")
@@ -125,19 +121,16 @@ async def list_open_orders(
 
 
 @router.post("/{symbol}/orders", status_code=status.HTTP_201_CREATED)
-async def submit_order(
-    symbol: str, order: OrderIn, sessions: Sessions, simulation_id: SimulationId = None
-) -> OrderOut:
+async def submit_order(symbol: str, order: OrderIn, session: ControlledMarket) -> OrderOut:
     """Submits an order as the API user, processed immediately at the current simulated time."""
-    return sessions.resolve(simulation_id).submit(symbol, order)
+    return session.submit(symbol, order)
 
 
 @router.delete("/{symbol}/orders/{order_id}")
 async def cancel_order(
     symbol: str,
     order_id: Annotated[int, Path(ge=1, le=(1 << 64) - 1)],
-    sessions: Sessions,
-    simulation_id: SimulationId = None,
+    session: ControlledMarket,
 ) -> CancelOut:
     """Cancels one of your resting orders."""
-    return sessions.resolve(simulation_id).cancel(symbol, order_id)
+    return session.cancel(symbol, order_id)

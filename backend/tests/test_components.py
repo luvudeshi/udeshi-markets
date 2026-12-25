@@ -52,6 +52,9 @@ class FakeSession:
     def speed(self) -> float:
         return self._speed
 
+    warmup_ns = 0
+    viewers = 0
+
     def publish_changes(self) -> None:
         self.publishes += 1
 
@@ -74,8 +77,8 @@ def make_simulation(participants: list[Participant] | None = None) -> Simulation
 
 
 async def test_runner_advances_by_measured_elapsed_time_times_speed() -> None:
-    session = FakeSession(make_simulation(), speed=2.0)
-    ticks = fake_clock(1.0)  # Each tick "measures" one wall-clock second.
+    session = FakeSession(make_simulation(), speed=2000.0)
+    ticks = fake_clock(0.001)  # Each tick "measures" one wall-clock millisecond.
     runner = LiveRunner(
         session, tick_seconds=0.001, max_events_per_tick=1000, clock=lambda: next(ticks)
     )

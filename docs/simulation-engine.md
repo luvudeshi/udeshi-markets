@@ -239,9 +239,10 @@ simulation.
 * Every tick (50 ms by default) it measures the wall-clock time that actually elapsed and
   advances the simulation by `elapsed × speed`.
 * It then publishes what changed to WebSocket subscribers.
-* A per-tick event cap stops a heavy simulation from starving the event loop. Such a simulation
-  simply falls behind real time, and correctness is unaffected because event order never depends
-  on pacing.
+* A tick has a wall-clock budget (25 ms by default), so a heavy simulation cannot starve the event
+  loop. Such a simulation simply falls behind real time: the lateness is dropped rather than added
+  to the next tick. Correctness is unaffected because event order never depends on pacing.
+* A simulation with a warm-up first runs to it in slices of the same budget.
 * Headless runs and experiments never use the runner.
 
 ## Limitations

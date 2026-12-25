@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import os
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from udeshi_api.errors import ApiError
 from udeshi_api.experiment_schemas import ExperimentIn
 from udeshi_api.experiments import ExperimentService, build_specs
 from udeshi_api.main import create_app
@@ -244,3 +246,96 @@ async def test_a_failed_run_fails_the_experiment_with_its_error() -> None:
     assert failed.error == "RuntimeError: worker blew up"
     assert failed.finished_at is not None
     assert failed.runs_done <= 2  # What finished before the failure is kept.
+
+
+class _HeldPool:
+    """Records submitted jobs and finishes them only when told to."""
+
+    def __init__(self) -> None:
+        self.jobs: list[tuple[str, int, Future[Any], Any]] = []
+
+    def submit(self, fn: Any, spec: Any, seed: int) -> Future[Any]:
+        future: Future[Any] = Future()
+        self.jobs.append((spec.name, seed, future, lambda: fn(spec, seed)))
+        return future
+
+    def finish(self, index: int) -> None:
+        _, _, future, run = self.jobs[index]
+        future.set_result(run())
+
+
+def _held_service(**options: Any) -> tuple[_HeldPool, ExperimentService]:
+    pool = _HeldPool()
+
+    class Service(ExperimentService):
+        def _executor(self) -> Any:
+            return pool
+
+    return pool, Service(ExperimentStore(), workers=1, **options)
+
+
+async def _submitted(pool: _HeldPool, count: int) -> list[tuple[str, int]]:
+    for _ in range(1000):
+        if len(pool.jobs) >= count:
+            break
+        await asyncio.sleep(0.005)
+    return [(name, seed) for name, seed, _, _ in pool.jobs]
+
+
+@pytest.mark.anyio
+async def test_experiments_take_turns() -> None:
+    """A long experiment does not hold up a short one submitted after it, and one that has not
+    had a turn yet is reported as queued."""
+    pool, service = _held_service()
+    long = await service.submit(ExperimentIn.model_validate({**SMALL, "name": "long", "runs": 9}))
+    assert await _submitted(pool, 1) == [("long", 1)]
+    short = await service.submit(ExperimentIn.model_validate({**SMALL, "name": "short"}))
+    task = service._tasks[short.id]
+    await asyncio.sleep(0.05)
+    assert len(pool.jobs) == 1  # One worker, so one job at a time.
+    assert (await service.get(long.id)).status == "running"
+    assert (await service.get(short.id)).status == "queued"
+    for index in range(4):
+        pool.finish(index)
+        await _submitted(pool, index + 2)
+    # The long one was already waiting for its second turn when the short one arrived.
+    order = [name for name, _, _, _ in pool.jobs]
+    assert order == ["long", "long", "short", "long", "short"]
+    pool.finish(4)
+    await task
+    assert (await service.get(short.id)).status == "completed"
+    cancelled = await service.cancel(long.id)
+    assert (cancelled.status, cancelled.runs_done) == ("cancelled", 3)
+
+
+@pytest.mark.anyio
+async def test_unfinished_experiments_can_be_limited() -> None:
+    pool, service = _held_service(max_unfinished=2)
+    body = ExperimentIn.model_validate(SMALL)
+    first, _ = await asyncio.gather(service.submit(body), service.submit(body))
+    with pytest.raises(ApiError) as refused:
+        await service.submit(body)
+    assert (refused.value.status_code, refused.value.code) == (429, "queue_full")
+    await service.cancel(first.id)
+    await service.submit(body)
+    assert len(await service.all()) == 3
+    await _submitted(pool, 1)
+    for task in list(service._tasks.values()):
+        task.cancel()
+
+
+@pytest.mark.anyio
+async def test_reading_results_builds_no_markets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The terminal polls an experiment every second while it runs: rebuilding every market of
+    a large sweep each time stalled everything else."""
+    _, service = _held_service()
+    body = {**SMALL, "sweep": {"population.market_makers": [1, 2]}}
+    record = await service.submit(ExperimentIn.model_validate(body))
+
+    def fail(*_: object, **__: object) -> None:
+        raise AssertionError("built a market")
+
+    monkeypatch.setattr("udeshi_api.experiments.market_simulation", fail)
+    _, results = await service.results(record.id)
+    assert len(results) == 2
+    await service.cancel(record.id)

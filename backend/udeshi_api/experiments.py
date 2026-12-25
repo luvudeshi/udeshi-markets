@@ -4,8 +4,10 @@ Every (sweep point, seed) is one job for a pool of worker processes (spawned, no
 experiments never compete with the live markets for the event loop. The service awaits the jobs
 with ``asyncio.wrap_future`` and stores each run as it finishes, so progress is visible and a
 crash loses only unfinished runs. A failed run fails the experiment, with its error recorded
-and logged. Cancelling stops every job not yet started; a job already running finishes in its
-worker and is discarded.
+and logged. Experiments take turns: at most one job per worker is in the pool, and each time a
+worker is free the experiment that has waited longest submits its next run, so a long experiment
+does not hold up a short one. Cancelling stops every job not yet started; a job already running
+finishes in its worker and is discarded.
 """
 
 from __future__ import annotations
@@ -38,8 +40,7 @@ logger = logging.getLogger("udeshi_api.experiments")
 
 
 def build_specs(body: ExperimentIn) -> list[ExperimentSpec]:
-    """The experiment's points, in sweep order. Every point is built once (agents and
-    environment included) so that an invalid setting is rejected here, not in a worker."""
+    """The experiment's points, in sweep order."""
     try:
         instruments = (
             DEFAULT_INSTRUMENTS
@@ -65,7 +66,17 @@ def build_specs(body: ExperimentIn) -> list[ExperimentSpec]:
             sample_interval_ns=seconds(body.sample_interval_seconds),
             markout_ns=seconds(body.markout_seconds),
         )
-        points = sweep(spec, {path: list(values) for path, values in (body.sweep or {}).items()})
+        return sweep(spec, {path: list(values) for path, values in (body.sweep or {}).items()})
+    except (ValueError, TypeError) as error:
+        raise _invalid(error) from error
+
+
+def validated_specs(body: ExperimentIn) -> list[ExperimentSpec]:
+    """``build_specs``, with every point built once (agents and environment included) so that an
+    invalid setting is rejected here, not in a worker. For a large sweep this takes a while, so
+    the service calls it in a thread; the simulations never leave that thread."""
+    points = build_specs(body)
+    try:
         for point in points:
             market_simulation(
                 point.simulation_config(point.base_seed),
@@ -73,10 +84,12 @@ def build_specs(body: ExperimentIn) -> list[ExperimentSpec]:
                 point.environment_config(),
             )
     except (ValueError, TypeError) as error:
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_configuration", str(error)
-        ) from error
+        raise _invalid(error) from error
     return points
+
+
+def _invalid(error: Exception) -> ApiError:
+    return ApiError(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_configuration", str(error))
 
 
 def results_from(record: ExperimentRecord, runs: list[RunRecord]) -> list[ExperimentResult]:
@@ -104,11 +117,17 @@ def results_from(record: ExperimentRecord, runs: list[RunRecord]) -> list[Experi
 
 
 class ExperimentService:
-    def __init__(self, store: ExperimentStore, workers: int) -> None:
+    def __init__(self, store: ExperimentStore, workers: int, max_unfinished: int = 0) -> None:
+        """``max_unfinished`` limits the experiments queued or running at once (0: no limit)."""
         self.store = store
         self.workers = workers
+        self.max_unfinished = max_unfinished
+        # One permit per job in the pool. Waiters are served in order, and an experiment waits
+        # for one permit at a time, which is what makes experiments take turns.
+        self._turns = asyncio.Semaphore(workers)
         self._pool: ProcessPoolExecutor | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._accepting = 0  # Submissions being validated and stored.
 
     async def start(self) -> None:
         interrupted = await asyncio.to_thread(self.store.mark_interrupted)
@@ -128,7 +147,21 @@ class ExperimentService:
 
     # ---- Requests ------------------------------------------------------------------------------
     async def submit(self, body: ExperimentIn) -> ExperimentRecord:
-        specs = build_specs(body)
+        if 0 < self.max_unfinished <= len(self._tasks) + self._accepting:
+            raise ApiError(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "queue_full",
+                f"{self.max_unfinished} experiments are already waiting or running: "
+                "try again when one has finished",
+            )
+        self._accepting += 1
+        try:
+            return await self._accept(body)
+        finally:
+            self._accepting -= 1
+
+    async def _accept(self, body: ExperimentIn) -> ExperimentRecord:
+        specs = await asyncio.to_thread(validated_specs, body)
         experiment_id = secrets.token_hex(6)
         record = await asyncio.to_thread(
             self.store.create,
@@ -188,44 +221,54 @@ class ExperimentService:
 
     async def _run(self, experiment_id: str, specs: list[ExperimentSpec]) -> None:
         store = self.store
-        pending: dict[asyncio.Future[RunResult], tuple[int, ExperimentSpec]] = {}
         try:
-            await asyncio.to_thread(store.set_status, experiment_id, "running")
-            pool = self._executor()
-            for point, spec in enumerate(specs):
-                for seed in spec.seeds():
-                    job: Future[RunResult] = pool.submit(run_once, spec, seed)
-                    pending[asyncio.wrap_future(job)] = (point, spec)
-            while pending:
-                done, _ = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-                for future in done:
-                    point, spec = pending.pop(future)
-                    result = future.result()  # A run's exception surfaces here.
-                    run = RunRecord(
-                        point=point,
-                        label=spec.label,
-                        seed=result.seed,
-                        parameters=result.parameters,
-                        metrics=result.metrics,
-                        digest=result.digest,
-                        wall_seconds=result.wall_seconds,
-                    )
-                    await asyncio.to_thread(store.add_run, experiment_id, run)
+            async with asyncio.TaskGroup() as group:
+                started = False
+                for point, spec in enumerate(specs):
+                    for seed in spec.seeds():
+                        await self._turns.acquire()
+                        job = self._submit(spec, seed)
+                        group.create_task(self._store_run(experiment_id, point, spec, job))
+                        if not started:
+                            started = True
+                            await asyncio.to_thread(store.set_status, experiment_id, "running")
             await asyncio.to_thread(store.set_status, experiment_id, "completed")
             logger.info("experiment %s completed", experiment_id)
         except asyncio.CancelledError:
-            _cancel_all(pending)
             await asyncio.shield(asyncio.to_thread(store.set_status, experiment_id, "cancelled"))
             logger.info("experiment %s cancelled", experiment_id)
             raise
-        except Exception as error:
-            _cancel_all(pending)
-            logger.exception("experiment %s failed", experiment_id)
+        except Exception as failure:
+            # A failed run ends the task group, which reports it (and its fellows) as a group.
+            error = failure.exceptions[0] if isinstance(failure, ExceptionGroup) else failure
+            logger.error("experiment %s failed", experiment_id, exc_info=error)
             await asyncio.to_thread(
                 store.set_status, experiment_id, "failed", error=f"{type(error).__name__}: {error}"
             )
 
+    def _submit(self, spec: ExperimentSpec, seed: int) -> Future[RunResult]:
+        """Hands one run to the pool, for a turn already taken. The turn is given back when the
+        worker is done with it, even if the experiment has been cancelled by then."""
+        loop = asyncio.get_running_loop()
+        try:
+            job: Future[RunResult] = self._executor().submit(run_once, spec, seed)
+        except BaseException:
+            self._turns.release()
+            raise
+        job.add_done_callback(lambda _: loop.call_soon_threadsafe(self._turns.release))
+        return job
 
-def _cancel_all(pending: dict[asyncio.Future[RunResult], tuple[int, ExperimentSpec]]) -> None:
-    for future in pending:
-        future.cancel()  # Cancels the pool job too, if it has not started.
+    async def _store_run(
+        self, experiment_id: str, point: int, spec: ExperimentSpec, job: Future[RunResult]
+    ) -> None:
+        result = await asyncio.wrap_future(job)  # A run's exception surfaces here.
+        run = RunRecord(
+            point=point,
+            label=spec.label,
+            seed=result.seed,
+            parameters=result.parameters,
+            metrics=result.metrics,
+            digest=result.digest,
+            wall_seconds=result.wall_seconds,
+        )
+        await asyncio.to_thread(self.store.add_run, experiment_id, run)

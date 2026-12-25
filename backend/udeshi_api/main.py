@@ -19,7 +19,11 @@ from udeshi_markets import __version__
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_environment()
     manager = SessionManager(settings)
-    service = ExperimentService(ExperimentStore(settings.database_url), settings.experiment_workers)
+    service = ExperimentService(
+        ExperimentStore(settings.database_url),
+        settings.experiment_workers,
+        settings.max_unfinished_experiments,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

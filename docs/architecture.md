@@ -97,8 +97,8 @@ flowchart LR
   `LiveSession`: a `Simulation` (the kernel and its own C++ `Exchange`), a `LiveRunner` and a
   `StreamHub`.
 * The runner is an asyncio task. Every tick it measures the wall-clock time that actually
-  elapsed, processes simulated events up to `now + elapsed × speed` (capped per tick so a busy
-  simulation cannot starve the event loop), then publishes what changed.
+  elapsed, processes simulated events up to `now + elapsed × speed` within a wall-clock budget
+  (so a busy simulation cannot starve the event loop), then publishes what changed.
 * Manual orders from the API user go through the same kernel path, digest and ownership checks
   as any agent's. They are processed immediately at the current simulated time and published
   straight away.

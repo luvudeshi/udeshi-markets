@@ -28,6 +28,12 @@ def test_defaults_are_valid() -> None:
         ("stream_book_depth", MAX_BOOK_DEPTH + 1, r"stream_book_depth must lie in \[1, 200\]"),
         ("max_bars_per_simulation", 0, "max_bars_per_simulation must be at least 1"),
         ("trade_history_limit", 0, "trade_history_limit must be at least 1"),
+        ("tick_budget_seconds", 0.0, r"tick_budget_seconds must lie in \[0.001, 5\]"),
+        ("idle_pause_seconds", -1.0, "idle_pause_seconds must be finite and not negative"),
+        ("idle_pause_seconds", float("nan"), "idle_pause_seconds must be finite"),
+        ("max_streams", -1, "max_streams must not be negative"),
+        ("max_streams_per_simulation", -1, "max_streams_per_simulation must not be negative"),
+        ("max_unfinished_experiments", -1, "max_unfinished_experiments must not be negative"),
     ],
 )
 def test_invalid_settings_are_rejected(field: str, value: Any, message: str) -> None:
@@ -57,6 +63,12 @@ def test_settings_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch)
         "UDESHI_STREAM_BOOK_DEPTH": "7",
         "UDESHI_MAX_BARS": "9999",
         "UDESHI_TRADE_HISTORY": "500",
+        "UDESHI_TICK_BUDGET_SECONDS": "0.01",
+        "UDESHI_IDLE_PAUSE_SECONDS": "30",
+        "UDESHI_OWNED_SIMULATIONS": "True",
+        "UDESHI_MAX_STREAMS": "60",
+        "UDESHI_MAX_STREAMS_PER_SIMULATION": "20",
+        "UDESHI_MAX_UNFINISHED_EXPERIMENTS": "4",
         "UDESHI_CORS_ORIGINS": " http://a.test , ,http://b.test ",
     }.items():
         monkeypatch.setenv(name, value)
@@ -68,6 +80,12 @@ def test_settings_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch)
         stream_book_depth=7,
         max_bars_per_simulation=9999,
         trade_history_limit=500,
+        tick_budget_seconds=0.01,
+        idle_pause_seconds=30.0,
+        owned_simulations=True,
+        max_streams=60,
+        max_streams_per_simulation=20,
+        max_unfinished_experiments=4,
         cors_origins=("http://a.test", "http://b.test"),
     )
 
@@ -81,6 +99,12 @@ def test_unset_variables_keep_the_defaults(monkeypatch: pytest.MonkeyPatch) -> N
         "UDESHI_STREAM_BOOK_DEPTH",
         "UDESHI_MAX_BARS",
         "UDESHI_TRADE_HISTORY",
+        "UDESHI_TICK_BUDGET_SECONDS",
+        "UDESHI_IDLE_PAUSE_SECONDS",
+        "UDESHI_OWNED_SIMULATIONS",
+        "UDESHI_MAX_STREAMS",
+        "UDESHI_MAX_STREAMS_PER_SIMULATION",
+        "UDESHI_MAX_UNFINISHED_EXPERIMENTS",
         "UDESHI_CORS_ORIGINS",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -93,6 +117,7 @@ def test_unset_variables_keep_the_defaults(monkeypatch: pytest.MonkeyPatch) -> N
         ("UDESHI_STREAM_BOOK_DEPTH", "-1", "stream_book_depth must lie in"),
         ("UDESHI_TICK_SECONDS", "10", "tick_seconds must lie in"),
         ("UDESHI_MAX_SESSIONS", "many", "invalid literal for int"),
+        ("UDESHI_OWNED_SIMULATIONS", "yes", "must be true or false, not 'yes'"),
     ],
 )
 def test_invalid_environment_values_fail_at_startup(

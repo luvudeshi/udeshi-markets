@@ -380,7 +380,11 @@ export interface paths {
         /** List Simulations */
         get: operations["list_simulations_api_simulations_get"];
         put?: never;
-        /** Create Simulation */
+        /**
+         * Create Simulation
+         * @description Creates a simulation and makes it the active one. The response alone carries its
+         *     ``control_key``.
+         */
         post: operations["create_simulation_api_simulations_post"];
         delete?: never;
         options?: never;
@@ -1569,6 +1573,11 @@ export interface components {
             /** @description The market environment. Omitted: the defaults if agents are requested, otherwise none (no fundamental values, nothing exogenous). */
             market?: components["schemas"]["MarketIn"] | null;
             /**
+             * Name
+             * @description A label for lists of simulations.
+             */
+            name?: string | null;
+            /**
              * Order Latency Ms
              * @default 0
              */
@@ -1584,19 +1593,40 @@ export interface components {
              * @default 1
              */
             speed?: number;
+            /**
+             * Warmup Seconds
+             * @description Simulated time to run through first, as fast as the server allows, so that the market opens with a history. Must be shorter than ``duration_seconds``.
+             * @default 0
+             */
+            warmup_seconds?: number;
         };
-        /** SimulationOut */
-        SimulationOut: {
+        /** SimulationCreatedOut */
+        SimulationCreatedOut: {
             /** Active */
             active: boolean;
             /** @description The agent population (None: no agents). */
             agents: components["schemas"]["AgentsIn"] | null;
             /** Bar Interval Seconds */
             bar_interval_seconds: number;
+            /**
+             * Control Key
+             * @description The simulation's control key, given to its creator only, and only here.
+             */
+            control_key: string;
+            /**
+             * Controlled
+             * @description True if changing this simulation or trading in it needs its control key, in the ``X-Control-Key`` header.
+             */
+            controlled: boolean;
             /** Created At */
             created_at: string;
             /** Duration Seconds */
             duration_seconds: number;
+            /**
+             * Effective Speed
+             * @description Simulated seconds per wall-clock second achieved over the last 2 seconds: below ``speed`` when the server cannot keep up. None when not running, warming, idle, or not measured yet.
+             */
+            effective_speed: number | null;
             /**
              * Error
              * @description Set if the live runner failed.
@@ -1604,10 +1634,20 @@ export interface components {
             error?: string | null;
             /** Id */
             id: string;
+            /**
+             * Idle
+             * @description True while a running simulation stands still because no stream client watches it (it continues when one connects).
+             */
+            idle: boolean;
             /** Initial Cash */
             initial_cash: number;
             /** @description The market environment (None: none). */
             market: components["schemas"]["MarketIn"] | null;
+            /**
+             * Name
+             * @description The label given at creation.
+             */
+            name: string | null;
             /** Order Latency Ms */
             order_latency_ms: number;
             /** Progress */
@@ -1626,6 +1666,92 @@ export interface components {
             symbols: string[];
             /** Time Seconds */
             time_seconds: number;
+            /**
+             * Viewers
+             * @description Connected stream clients.
+             */
+            viewers: number;
+            /**
+             * Warming
+             * @description True while a running simulation is still in its warm-up. The stream then carries its status only, and a snapshot when the market opens.
+             */
+            warming: boolean;
+            /** Warmup Seconds */
+            warmup_seconds: number;
+        };
+        /** SimulationOut */
+        SimulationOut: {
+            /** Active */
+            active: boolean;
+            /** @description The agent population (None: no agents). */
+            agents: components["schemas"]["AgentsIn"] | null;
+            /** Bar Interval Seconds */
+            bar_interval_seconds: number;
+            /**
+             * Controlled
+             * @description True if changing this simulation or trading in it needs its control key, in the ``X-Control-Key`` header.
+             */
+            controlled: boolean;
+            /** Created At */
+            created_at: string;
+            /** Duration Seconds */
+            duration_seconds: number;
+            /**
+             * Effective Speed
+             * @description Simulated seconds per wall-clock second achieved over the last 2 seconds: below ``speed`` when the server cannot keep up. None when not running, warming, idle, or not measured yet.
+             */
+            effective_speed: number | null;
+            /**
+             * Error
+             * @description Set if the live runner failed.
+             */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Idle
+             * @description True while a running simulation stands still because no stream client watches it (it continues when one connects).
+             */
+            idle: boolean;
+            /** Initial Cash */
+            initial_cash: number;
+            /** @description The market environment (None: none). */
+            market: components["schemas"]["MarketIn"] | null;
+            /**
+             * Name
+             * @description The label given at creation.
+             */
+            name: string | null;
+            /** Order Latency Ms */
+            order_latency_ms: number;
+            /** Progress */
+            progress: number;
+            /** Seed */
+            seed: number;
+            /** Speed */
+            speed: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "created" | "running" | "paused" | "stopped" | "completed" | "failed";
+            summary: components["schemas"]["SimulationSummaryOut"];
+            /** Symbols */
+            symbols: string[];
+            /** Time Seconds */
+            time_seconds: number;
+            /**
+             * Viewers
+             * @description Connected stream clients.
+             */
+            viewers: number;
+            /**
+             * Warming
+             * @description True while a running simulation is still in its warm-up. The stream then carries its status only, and a snapshot when the market opens.
+             */
+            warming: boolean;
+            /** Warmup Seconds */
+            warmup_seconds: number;
         };
         /** SimulationSummaryOut */
         SimulationSummaryOut: {
@@ -2277,7 +2403,10 @@ export interface operations {
                 /** @description Defaults to the active (most recently created) simulation. */
                 simulation_id?: string | null;
             };
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 symbol: string;
             };
@@ -2315,7 +2444,10 @@ export interface operations {
                 /** @description Defaults to the active (most recently created) simulation. */
                 simulation_id?: string | null;
             };
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 symbol: string;
                 order_id: number;
@@ -2451,7 +2583,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SimulationOut"];
+                    "application/json": components["schemas"]["SimulationCreatedOut"];
                 };
             };
             /** @description Validation Error */
@@ -2499,7 +2631,10 @@ export interface operations {
     delete_simulation_api_simulations__simulation_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };
@@ -2559,7 +2694,10 @@ export interface operations {
     pause_api_simulations__simulation_id__pause_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };
@@ -2590,7 +2728,10 @@ export interface operations {
     reset_api_simulations__simulation_id__reset_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };
@@ -2621,7 +2762,10 @@ export interface operations {
     resume_api_simulations__simulation_id__resume_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };
@@ -2652,7 +2796,10 @@ export interface operations {
     set_speed_api_simulations__simulation_id__speed_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };
@@ -2687,7 +2834,10 @@ export interface operations {
     start_api_simulations__simulation_id__start_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };
@@ -2718,7 +2868,10 @@ export interface operations {
     step_api_simulations__simulation_id__step_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };
@@ -2753,7 +2906,10 @@ export interface operations {
     stop_api_simulations__simulation_id__stop_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
             path: {
                 simulation_id: string;
             };

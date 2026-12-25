@@ -68,6 +68,9 @@ def test_live_samples_are_taken_exactly_at_their_times() -> None:
         def speed(self) -> float:
             return 1.0
 
+        warmup_ns = 0
+        viewers = 0
+
         def publish_changes(self) -> None:
             pass
 
