@@ -44,3 +44,20 @@ services:
       # simulations hold most of the 512 MB.
       - key: UDESHI_MAX_BARS
         value: "100000"
+      # Ten updates a second: the terminal draws no more than that, and on a tenth of a CPU
+      # half as many ticks leave more of it to the market.
+      - key: UDESHI_TICK_SECONDS
+        value: "0.1"
+      # A market nobody has watched for 30 seconds stands still until somebody does, so
+      # forgotten ones take no CPU from the others.
+      - key: UDESHI_IDLE_PAUSE_SECONDS
+        value: "30"
+      # Viewers at once, in all and of one simulation: every stream takes CPU, memory and a
+      # share of the 5 GB of bandwidth a month. One too many is told so (close code 4429).
+      - key: UDESHI_MAX_STREAMS
+        value: "60"
+      - key: UDESHI_MAX_STREAMS_PER_SIMULATION
+        value: "20"
+      # Experiments queued or running: there is one worker, so more would only wait longer.
+      - key: UDESHI_MAX_UNFINISHED_EXPERIMENTS
+        value: "4"

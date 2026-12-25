@@ -60,6 +60,10 @@ Its settings:
 | `UDESHI_MAX_SESSIONS` | `4` | Live simulations kept in memory (512 MB on the free plan). |
 | `UDESHI_EXPERIMENT_WORKERS` | `1` | One experiment worker process, for the same reason. |
 | `UDESHI_MAX_BARS` | `100000` | Bars one live simulation may keep, about 180 bytes each. This allows five symbols' 1-second bars for 5.5 simulated hours, or a day at 5-second bars. Above it, creation is refused with a request for wider bars. |
+| `UDESHI_TICK_SECONDS` | `0.1` | Ten updates a second, as many as the terminal draws, for half the ticks of the default. |
+| `UDESHI_IDLE_PAUSE_SECONDS` | `30` | A market nobody has watched for that long stands still until somebody does, and takes no CPU from the others. |
+| `UDESHI_MAX_STREAMS` / `UDESHI_MAX_STREAMS_PER_SIMULATION` | `60` / `20` | Viewers at once, in all and of one simulation. Each takes CPU, memory and bandwidth. Chosen, not measured. |
+| `UDESHI_MAX_UNFINISHED_EXPERIMENTS` | `4` | Experiments queued or running at once. With one worker, more would only wait longer. |
 
 **Memory does not grow with a run's length.** Measured with five symbols and 26 agents:
 * **Live observer.** A live session's analytics observer keeps only running aggregates
