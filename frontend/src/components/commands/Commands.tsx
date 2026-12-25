@@ -36,7 +36,10 @@ function isTyping(target: Element | null): boolean {
 /** A dialog or a menu is open: its keys are its own. (The toasts are a popover too, but a manual
  * one, and always open.) */
 function isCovered(): boolean {
-  if (useCommands.getState().open !== null) return true; // Or about to be.
+  const { open } = useCommands.getState();
+  if (open !== null && document.querySelector(`[data-dialog=${open}]`) === null) {
+    return true; // Its code is still on the way.
+  }
   return document.querySelector("dialog[open], [popover=auto]:popover-open") !== null;
 }
 

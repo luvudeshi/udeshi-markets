@@ -21,6 +21,7 @@ export function useDialog(name: CommandDialog) {
     /** Closes at once, so that what follows can move the focus. */
     close: () => dialog.current?.close(),
     props: {
+      "data-dialog": name,
       ref: dialog,
       // The event comes a moment later, when the other one may have been opened.
       onClose: () => {
