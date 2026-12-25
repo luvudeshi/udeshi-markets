@@ -7,17 +7,17 @@ import { OrderBook } from "@/components/book/OrderBook";
 import { useControls } from "@/components/controls/controls-store";
 import { NoSimulation } from "@/components/controls/NoSimulation";
 import { SimulationControls } from "@/components/controls/SimulationControls";
-import { Leaderboard } from "@/components/leaderboard/Leaderboard";
 import { NewsFeed } from "@/components/news/NewsFeed";
 import { MarketOverview } from "@/components/overview/MarketOverview";
 import { ExecutionPanel } from "@/components/shell/ExecutionPanel";
 import { LiveTitle } from "@/components/shell/LiveTitle";
 import { PageTabs } from "@/components/shell/PageTabs";
 import { SessionBanner } from "@/components/shell/SessionBanner";
+import { StandingsPanel } from "@/components/shell/StandingsPanel";
 import { SymbolChips } from "@/components/shell/SymbolChips";
 import { TerminalStream } from "@/components/shell/TerminalStream";
 import { TopBar } from "@/components/shell/TopBar";
-import { PHONE, TABLET, useView } from "@/components/shell/view-store";
+import { PHONE, TABLET, useView, type SideView } from "@/components/shell/view-store";
 import { CALM_ABOVE_SPEED, useMediaQuery } from "@/components/ui/motion";
 import { useTerminal } from "@/lib/stream/store";
 
@@ -39,7 +39,7 @@ function Pane({ hidden, children }: { hidden: boolean; children: ReactNode }) {
 
 /**
  * The terminal. From 1024 px the panels tile the window in three columns (from 1760 px a
- * fourth holds the tape): markets and news | chart and leaderboard | book and executions. From 768 px: chart and book
+ * fourth holds the tape): markets and news | chart and leaderboard (or analytics) | book and executions. From 768 px: chart and book
  * over one tabbed panel and the executions. Narrower, a phone: symbols, chart, then one panel
  * at a time. Every panel scrolls by itself, and the page only where a window is too short.
  */
@@ -51,10 +51,10 @@ export default function TerminalPage() {
   const calm = useTerminal((state) => (state.status?.speed ?? 0) > CALM_ABOVE_SPEED);
   const dialogUsed = useControls((state) => state.dialogUsed);
 
-  const inFront = (pane: "agents" | "news" | "markets") =>
-    `${view === pane ? "" : "max-md:hidden"} ${side === pane ? "" : "md:max-lg:hidden"} max-md:min-h-64 max-md:flex-1 md:max-lg:col-start-1 md:max-lg:row-start-4`;
-  const behind = (pane: "agents" | "news" | "markets") =>
-    (phone && view !== pane) || (tablet && side !== pane);
+  const inFront = (...panes: SideView[]) =>
+    `${panes.some((pane) => pane === view) ? "" : "max-md:hidden"} ${panes.includes(side) ? "" : "md:max-lg:hidden"} max-md:min-h-64 max-md:flex-1 md:max-lg:col-start-1 md:max-lg:row-start-4`;
+  const behind = (...panes: SideView[]) =>
+    (phone && !panes.some((pane) => pane === view)) || (tablet && !panes.includes(side));
   const executing = view === "tape" || view === "trade";
 
   return (
@@ -83,8 +83,10 @@ export default function TerminalPage() {
             className={`${executing ? "" : "max-md:hidden"} max-md:min-h-64 max-md:flex-1 md:col-start-2 md:row-span-2 md:row-start-3 lg:col-start-3 lg:row-span-1 lg:row-start-2`}
           />
         </Pane>
-        <Pane hidden={behind("agents")}>
-          <Leaderboard className={`${inFront("agents")} lg:col-start-2 lg:row-start-2`} />
+        <Pane hidden={behind("agents", "analytics")}>
+          <StandingsPanel
+            className={`${inFront("agents", "analytics")} lg:col-start-2 lg:row-start-2`}
+          />
         </Pane>
         <Pane hidden={behind("news")}>
           <NewsFeed className={`${inFront("news")} lg:col-start-1 lg:row-start-2`} />

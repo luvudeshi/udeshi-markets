@@ -6,13 +6,14 @@ import { Empty } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { Segmented } from "@/components/ui/controls";
 import { DASH, decimalsOf, fmtInt, fmtNumber, fmtSimTime, participantTag } from "@/lib/format";
+import { isParty, useWatchedAgent } from "@/components/watch/watch-store";
 import { useTerminal } from "@/lib/stream/store";
 import { MANUAL_TRADER_ID, type AgentOut, type TradeOut } from "@/lib/types";
 
 /** Rows shown: the most recent executions across the markets in view. */
 export const TAPE_ROWS = 100;
 
-type Scope = "all" | "selected";
+type Scope = "all" | "selected" | "watched";
 
 const TH =
   "sticky top-0 z-10 h-6 bg-panel px-1 label-caps shadow-[inset_0_-1px_0_var(--color-line)]";
@@ -32,7 +33,10 @@ export function TradeTape() {
   const markets = useTerminal((state) => state.markets);
   const agents = useTerminal((state) => state.agents);
   const selected = useTerminal((state) => state.selectedSymbol);
-  const [scope, setScope] = useState<Scope>("all");
+  const watched = useWatchedAgent();
+  const watchedId = watched?.id ?? null;
+  const [chosen, setChosen] = useState<Scope>("all");
+  const scope = chosen === "watched" && watched === undefined ? "all" : chosen;
 
   const participants = useMemo(
     () => new Map<number, AgentOut>(agents.map((agent) => [agent.id, agent])),
@@ -47,12 +51,16 @@ export function TradeTape() {
       if (market === undefined) continue;
       const decimals = decimalsOf(market.market.tick_size);
       // Each market keeps its most recent trades, so their union holds the overall most recent.
-      for (const trade of market.trades.slice(-TAPE_ROWS)) rows.push({ symbol, decimals, trade });
+      const trades =
+        scope === "watched"
+          ? market.trades.filter((trade) => isParty(trade, watchedId))
+          : market.trades.slice(-TAPE_ROWS);
+      for (const trade of trades) rows.push({ symbol, decimals, trade });
     }
     // Trade ids are exchange-wide and increase with time: newest first.
     rows.sort((a, b) => b.trade.trade_id - a.trade.trade_id);
     return rows.slice(0, TAPE_ROWS);
-  }, [markets, symbols, scope, selected]);
+  }, [markets, symbols, scope, selected, watchedId]);
 
   const party = (id: number | null) => {
     if (id === null) return { tag: DASH, you: false };
@@ -68,10 +76,18 @@ export function TradeTape() {
       <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-line px-2.5 touch:h-12">
         <Segmented<Scope>
           label="Tape filter"
-          options={["all", "selected"]}
+          options={watched === undefined ? ["all", "selected"] : ["all", "selected", "watched"]}
           value={scope}
-          onChange={setScope}
-          format={(value) => (value === "all" ? "All" : (selected ?? "Selected"))}
+          onChange={setChosen}
+          format={(value) =>
+            value === "all"
+              ? "All"
+              : value === "selected"
+                ? (selected ?? "Selected")
+                : watched === undefined
+                  ? ""
+                  : participantTag(watched)
+          }
           disabled={selected === null}
         />
         <span className="text-2xs text-muted" data-testid="tape-count">
@@ -132,8 +148,13 @@ export function TradeTape() {
                     data-testid="tape-row"
                     data-trade-id={trade.trade_id}
                     data-symbol={symbol}
+                    data-watched={isParty(trade, watchedId) || undefined}
                     className={`animate-enter h-(--row) border-b border-line/40 ${
-                      buyer.you || seller.you ? "bg-accent-soft" : "hover:bg-hover"
+                      buyer.you || seller.you
+                        ? "bg-accent-soft"
+                        : isParty(trade, watchedId)
+                          ? "bg-info-soft"
+                          : "hover:bg-hover"
                     }`}
                   >
                     <td className="num pr-1 pl-2.5 text-muted">

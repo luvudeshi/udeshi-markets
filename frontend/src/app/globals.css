@@ -32,6 +32,14 @@
   --color-info: #5aa2e0;
   --color-info-soft: rgb(90 162 224 / 0.14);
 
+  /* The strategies, wherever one is told from another by colour: at least 11 apart (OKLab,
+     x100) in every pair for red- and green-blind readers too, and 18 for everyone else. */
+  --color-strategy-market-maker: #40a2ef;
+  --color-strategy-random: #a5601c;
+  --color-strategy-momentum: #ea5fa5;
+  --color-strategy-fundamental: #86a31a;
+  --color-strategy-pairs: #8f57d8;
+
   /* The type scale: labels and notes, data, figures, then prices. Nothing is smaller. */
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 0.875rem;

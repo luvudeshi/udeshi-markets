@@ -10,10 +10,12 @@ const PHONE_TABS: readonly { id: View; label: string }[] = [
   { id: "tape", label: "Tape" },
   { id: "trade", label: "Trade" },
   { id: "agents", label: "Agents" },
+  { id: "analytics", label: "Analytics" },
   { id: "news", label: "News" },
 ];
 const TABLET_TABS: readonly { id: View; label: string }[] = [
   { id: "agents", label: "Agents" },
+  { id: "analytics", label: "Analytics" },
   { id: "news", label: "News" },
   { id: "markets", label: "Markets" },
 ];

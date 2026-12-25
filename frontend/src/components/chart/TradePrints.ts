@@ -27,10 +27,14 @@ interface Dot {
   y: number;
   radius: number;
   color: string;
+  /** For a trade of the agent being watched: whether that agent bought or sold in it. */
+  watched?: "buy" | "sell";
 }
 
 const MIN_RADIUS = 1;
 const MAX_RADIUS = 3;
+/** Half the side of the arrowheads that mark a watched agent's trades. */
+const ARROW = 4.5;
 
 /** Rendering scale only: the dot's area grows with the traded quantity, capped. */
 function radiusFor(quantity: number): number {
@@ -42,6 +46,7 @@ export class TradePrints implements ISeriesPrimitive<Time> {
   private trades: readonly TradeOut[] = [];
   private starts: readonly number[] = [];
   private interval = 1;
+  private watched: { id: number; trades: readonly TradeOut[] } | null = null;
   private dots: Dot[] = [];
   private readonly views: readonly IPrimitivePaneView[];
 
@@ -76,13 +81,38 @@ export class TradePrints implements ISeriesPrimitive<Time> {
     this.host?.requestUpdate();
   }
 
+  /** The trades of the agent being watched, drawn as arrowheads over all others, which fade.
+   * Null: nobody is. */
+  setWatched(watched: { id: number; trades: readonly TradeOut[] } | null): void {
+    this.watched = watched;
+    this.host?.requestUpdate();
+  }
+
   private layout(): Dot[] {
+    const { watched } = this;
+    const others = this.place(this.trades, (trade) =>
+      trade.aggressor_side === "buy" ? PALETTE.bid : PALETTE.ask,
+    );
+    if (watched === null) return others;
+    const own = this.place(watched.trades, (trade) =>
+      trade.buyer === watched.id ? PALETTE.bid : PALETTE.ask,
+    );
+    return [
+      ...others,
+      ...own.map((dot) => ({
+        ...dot,
+        watched: dot.color === PALETTE.bid ? ("buy" as const) : ("sell" as const),
+      })),
+    ];
+  }
+
+  private place(trades: readonly TradeOut[], colorOf: (trade: TradeOut) => string): Dot[] {
     const host = this.host;
     if (host === null || this.starts.length === 0) return [];
     const timeScale = host.chart.timeScale();
     const visible = timeScale.getVisibleLogicalRange();
     const dots: Dot[] = [];
-    for (const trade of this.trades) {
+    for (const trade of trades) {
       const slot = slotOf(this.starts, this.interval, trade.time_seconds);
       if (slot === null) continue;
       if (visible !== null && (slot.index < visible.from - 1 || slot.index > visible.to + 1)) {
@@ -97,7 +127,7 @@ export class TradePrints implements ISeriesPrimitive<Time> {
         x: left + (slot.fraction - 0.5) * (right - left),
         y,
         radius: radiusFor(trade.quantity),
-        color: trade.aggressor_side === "buy" ? PALETTE.bid : PALETTE.ask,
+        color: colorOf(trade),
       });
     }
     return dots;
@@ -109,13 +139,28 @@ export class TradePrints implements ISeriesPrimitive<Time> {
     target.useMediaCoordinateSpace(({ context }) => {
       context.save();
       context.lineWidth = 1;
+      const faded = this.watched === null ? 1 : 0.3;
       for (const dot of dots) {
         context.beginPath();
+        if (dot.watched !== undefined) {
+          // Up for bought, down for sold, its tip at the trade's price: told apart by shape too.
+          const way = dot.watched === "buy" ? 1 : -1;
+          context.moveTo(dot.x, dot.y);
+          context.lineTo(dot.x - ARROW, dot.y + way * 2 * ARROW);
+          context.lineTo(dot.x + ARROW, dot.y + way * 2 * ARROW);
+          context.closePath();
+          context.globalAlpha = 1;
+          context.fillStyle = dot.color;
+          context.strokeStyle = PALETTE.panel;
+          context.fill();
+          context.stroke();
+          continue;
+        }
         context.arc(dot.x, dot.y, dot.radius, 0, 2 * Math.PI);
-        context.globalAlpha = 0.25;
+        context.globalAlpha = 0.25 * faded;
         context.fillStyle = dot.color;
         context.fill();
-        context.globalAlpha = 0.6;
+        context.globalAlpha = 0.6 * faded;
         context.strokeStyle = dot.color;
         context.stroke();
       }
