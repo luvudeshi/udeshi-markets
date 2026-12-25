@@ -105,8 +105,8 @@ Every tick, the live runner advances a simulation by the wall-clock time that ha
 * Simulations tick one at a time, and requests are served in between. Several busy markets slow
   each other down, but hold a request up no longer than one does.
 * `effective_speed` says what was achieved over the last 2 seconds, in simulated seconds per
-  second. It is `null` when the simulation is not running, warming up, idle, or has run for less
-  than half a second.
+  second. A change of speed starts the measurement again. It is `null` when the simulation is not
+  running, warming up, idle, or has run at its present speed for less than half a second.
 
 Pacing never changes a run: event order, digest and analytics samples are the same at every
 speed.
