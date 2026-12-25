@@ -393,6 +393,21 @@ def test_viewers_are_told_how_many_they_are(client: TestClient) -> None:
         assert receive_until(first, "simulation")[-1]["viewers"] == 1
 
 
+@pytest.mark.parametrize("state", ["created", "stopped"])
+def test_viewers_are_counted_where_nothing_ticks(client: TestClient, state: str) -> None:
+    simulation_id = create(client, **ONE_MARKET)["id"]
+    if state == "stopped":
+        action(client, simulation_id, "start")
+        action(client, simulation_id, "stop")
+    url = f"/api/simulations/{simulation_id}/stream"
+    with client.websocket_connect(url) as first:
+        receive_snapshot(first)
+        with client.websocket_connect(url) as second:
+            receive_snapshot(second)
+            assert receive_json(first)["viewers"] == 2
+        assert receive_json(first)["viewers"] == 1
+
+
 def test_simulations_can_be_named(client: TestClient) -> None:
     assert create(client, **ONE_MARKET, name="Thin market")["name"] == "Thin market"
     assert create(client, **ONE_MARKET)["name"] is None

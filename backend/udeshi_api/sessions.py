@@ -124,11 +124,13 @@ class LiveSession:
         environment: EnvironmentConfig | None = None,
         warmup_ns: int = 0,
         name: str | None = None,
+        turn: asyncio.Lock | None = None,
     ):
         """With ``population``, trading agents share the market with the API user (in
         ``environment``, which is then required). With only ``environment``, the market has
         fundamental values and exogenous events but no agents. Once started, the simulation
-        first runs to ``warmup_ns`` as fast as it can."""
+        first runs to ``warmup_ns`` as fast as it can. Sessions given the same ``turn`` tick
+        one at a time."""
         if population is not None and environment is None:
             raise ValueError("agents need a market environment")
         self._id = session_id
@@ -181,6 +183,7 @@ class LiveSession:
             max_events_per_tick=settings.max_events_per_tick,
             budget_seconds=settings.tick_budget_seconds,
             idle_pause_seconds=settings.idle_pause_seconds,
+            turn=turn,
         )
         self.hub = StreamHub(settings.stream_queue_size, self.snapshot_message, self._watched)
 
@@ -566,6 +569,18 @@ class LiveSession:
             ],
         }
 
+    def _status_update(self) -> list[tuple[Message, str | None]]:
+        message = self.status_message()
+        if message == self._last_status:  # Unchanged while paused: say nothing.
+            return []
+        self._last_status = message
+        return [(message, None)]
+
+    def publish_status(self) -> None:
+        """Tells the other viewers that one came or went. (A tick would too, but a simulation
+        that is not started yet, or has ended, has none.)"""
+        self.hub.publish(self._status_update())
+
     def publish_changes(self) -> None:
         """Sends subscribers what changed since the last call. In a warm-up that is only the
         status: the market data goes by too fast to be worth sending, and every subscriber gets
@@ -576,11 +591,7 @@ class LiveSession:
             self._last_status = self.status_message()
             self.hub.resync_all()
             return
-        batch: list[tuple[Message, str | None]] = []
-        status_message = self.status_message()
-        if status_message != self._last_status:  # Unchanged while paused: say nothing.
-            batch.append((status_message, None))
-            self._last_status = status_message
+        batch = self._status_update()
         if self.warming:
             self._quiet = True
         elif self.hub.subscriber_count:  # Payloads are built only if someone will receive them.
@@ -702,6 +713,7 @@ class SessionManager:
         self._sessions: OrderedDict[str, LiveSession] = OrderedDict()  # Oldest first.
         self._active: str | None = None
         self._retiring: set[asyncio.Task[None]] = set()
+        self._turn = asyncio.Lock()  # Shared by the live runners: see runner.py.
 
     @property
     def settings(self) -> Settings:
@@ -733,6 +745,7 @@ class SessionManager:
             environment=environment,
             warmup_ns=warmup_ns,
             name=name,
+            turn=self._turn,
         )
         self._sessions[session.id] = session
         self._active = session.id

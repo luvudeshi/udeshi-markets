@@ -4,6 +4,7 @@ pause, and its task."""
 from __future__ import annotations
 
 import asyncio
+import itertools
 import math
 from collections.abc import Callable, Mapping
 
@@ -121,6 +122,7 @@ def runner_of(
     max_events_per_tick: int = 1_000_000,
     budget_seconds: float = math.inf,
     idle_pause_seconds: float = 0.0,
+    turn: asyncio.Lock | None = None,
 ) -> LiveRunner:
     return LiveRunner(
         session,
@@ -128,6 +130,7 @@ def runner_of(
         max_events_per_tick=max_events_per_tick,
         budget_seconds=budget_seconds,
         idle_pause_seconds=idle_pause_seconds,
+        turn=turn,
         clock=clock,
         work_clock=clock,
     )
@@ -191,6 +194,41 @@ async def test_a_slow_host_falls_behind_without_ticks_growing_longer() -> None:
     achieved = (session.seen[-1][0] - session.seen[-76][0]) / SECOND
     assert speeds[-1] == pytest.approx(achieved / (session.ended[-1] - session.ended[-76]), 0.02)
     assert 9.0 < speeds[-1] < 10.0
+
+
+async def test_markets_on_one_server_take_turns_with_requests_in_between() -> None:
+    """Markets that tick in one pass of the event loop hold requests up for all their budgets
+    together. With a shared turn, the loop gets to serve a request between any two of them."""
+    passes = 0
+
+    async def count_passes() -> None:
+        nonlocal passes
+        while True:
+            passes += 1
+            await asyncio.sleep(0)
+
+    counter = asyncio.create_task(count_passes())
+    clock = WallClock()
+    worked: list[int] = []  # The pass each tick of any market was in.
+    turn = asyncio.Lock()
+    runs = []
+    for _ in range(4):
+        simulation = Simulation(CONFIG, track_changes=True)
+        simulation.start()
+        session = ScriptedSession(simulation, clock, ticks=20, speed=1.0)
+        record = session.publish_changes
+
+        def publish(record: Callable[[], None] = record) -> None:
+            worked.append(passes)
+            record()
+
+        session.publish_changes = publish  # type: ignore[method-assign]
+        runs.append(run_ticks(session, runner_of(session, clock, turn=turn)))
+    await asyncio.gather(*runs)
+    counter.cancel()
+    # A request takes several passes: read, handled, answered. (The first 60 ticks, before the
+    # first of the markets is stopped, which cuts its last pause short.)
+    assert min(after - before for before, after in itertools.pairwise(worked[:60])) > 5
 
 
 async def test_the_effective_speed_is_the_requested_one_on_a_fast_host() -> None:

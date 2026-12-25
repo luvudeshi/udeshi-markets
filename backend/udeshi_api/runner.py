@@ -11,6 +11,10 @@ behind: the lateness is dropped, never added to the next tick (which would then 
 and so on without end), and ``effective_speed`` reports what was achieved. Correctness is
 unaffected, because event order never depends on pacing.
 
+Simulations that share a server also share a ``turn``: only one of them works at a time, and the
+event loop serves requests before the next one does. Four busy markets thus make each other
+slower, but hold a request up for no longer than one does.
+
 A simulation with a warm-up first runs to it as fast as the same budget allows. One that nobody
 watches can be left idle: it stays running, but its clock stands still until somebody returns.
 """
@@ -73,18 +77,21 @@ class LiveRunner:
         max_events_per_tick: int,
         budget_seconds: float = math.inf,
         idle_pause_seconds: float = 0.0,
+        turn: asyncio.Lock | None = None,
         clock: Callable[[], float] = time.perf_counter,
         work_clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         """``budget_seconds`` is the wall-clock time one tick may spend advancing the
         simulation, by ``work_clock``; ``clock`` paces the ticks. (Not the event loop's own
         clock, which some loops update only between callbacks.) After ``idle_pause_seconds``
-        without a viewer the simulation stands still (0: never)."""
+        without a viewer the simulation stands still (0: never). Runners given the same
+        ``turn`` tick one at a time."""
         self._session = session
         self._tick = tick_seconds
         self._max_events = max_events_per_tick
         self._budget = budget_seconds
         self._idle_pause = idle_pause_seconds
+        self._turn = turn or asyncio.Lock()
         self._clock = clock
         self._work_clock = work_clock
         self._task: asyncio.Task[None] | None = None
@@ -168,12 +175,13 @@ class LiveRunner:
         if observer is not None and simulation.state in _FINISHED:
             observer.finish()
 
-    def _abandoned(self, now: float) -> bool:
+    def _abandoned(self) -> bool:
         """True once a running simulation has had no viewer for the idle pause."""
         running = self._session.simulation.state is SimulationState.RUNNING
         if not self._idle_pause or self._session.viewers or not running:
             self._unwatched_since = None
             return False
+        now = self._clock()
         if self._unwatched_since is None:
             self._unwatched_since = now
         return now - self._unwatched_since >= self._idle_pause
@@ -200,33 +208,35 @@ class LiveRunner:
         try:
             while True:
                 await asyncio.sleep(pause)
-                began = self._work_clock()
-                now = self._clock()
-                if self._abandoned(now):
+                if self._abandoned():
                     await self._stand_still()
                     last = self._clock()  # The idle time is not credited to the simulation.
                     continue
-                previous, last = last, now
-                warming = False
-                if simulation.state is not SimulationState.RUNNING:
-                    self._pace.clear()
-                elif simulation.now < session.warmup_ns:
-                    self._advance(simulation, session.warmup_ns)
-                    warming = simulation.now < session.warmup_ns
-                    last = self._clock()  # The market opens at the end of the warm-up.
-                else:
-                    if not self._pace:
-                        self._pace.append((previous, simulation.now))
-                    elapsed = min(now - previous, MAX_ELAPSED_TICKS * self._tick)
-                    advance = round(elapsed * session.speed * SECOND)
-                    self._advance(simulation, simulation.now + advance)
-                    self._measure_pace(now, simulation.now)
-                session.publish_changes()
-                if simulation.state in _FINISHED:
-                    logger.info("simulation %s %s", session.id, simulation.state.value)
-                    return
-                spent = self._work_clock() - began
-                pause = rest if warming else max(rest, self._tick - spent)
+                async with self._turn:
+                    began = self._work_clock()
+                    now = self._clock()
+                    previous, last = last, now
+                    warming = False
+                    if simulation.state is not SimulationState.RUNNING:
+                        self._pace.clear()
+                    elif simulation.now < session.warmup_ns:
+                        self._advance(simulation, session.warmup_ns)
+                        warming = simulation.now < session.warmup_ns
+                        last = self._clock()  # The market opens at the end of the warm-up.
+                    else:
+                        if not self._pace:
+                            self._pace.append((previous, simulation.now))
+                        elapsed = min(now - previous, MAX_ELAPSED_TICKS * self._tick)
+                        advance = round(elapsed * session.speed * SECOND)
+                        self._advance(simulation, simulation.now + advance)
+                        self._measure_pace(now, simulation.now)
+                    session.publish_changes()
+                    if simulation.state in _FINISHED:
+                        logger.info("simulation %s %s", session.id, simulation.state.value)
+                        return
+                    spent = self._work_clock() - began
+                    pause = 0.0 if warming else max(0.0, self._tick - spent - rest)
+                    await asyncio.sleep(rest)  # Before anyone else's turn.
         except asyncio.CancelledError:
             raise
         except Exception as error:  # A participant or engine failure ends this session only.

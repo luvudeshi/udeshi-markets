@@ -68,6 +68,7 @@ async def stream(
 
     subscriber = session.hub.subscribe(requested)  # Its queue starts with the snapshot.
     try:
+        session.publish_status()
         sender = asyncio.create_task(_forward(websocket, subscriber))
         receiver = asyncio.create_task(_discard_incoming(websocket))
         done, pending = await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
@@ -81,6 +82,7 @@ async def stream(
                 logger.error("stream %s failed", simulation_id, exc_info=failure)
     finally:
         session.hub.unsubscribe(subscriber)
+        session.publish_status()
         # The client may already have gone, in which case there is nothing left to close:
         # Starlette reports that as WebSocketDisconnect (or RuntimeError if the close was sent).
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):

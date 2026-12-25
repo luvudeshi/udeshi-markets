@@ -85,6 +85,15 @@ def test_status_changes_stamp_their_times(store: ExperimentStore) -> None:
         store.set_status("e1", "exploded")
 
 
+def test_an_experiment_that_ended_stays_ended(store: ExperimentStore) -> None:
+    create(store)
+    store.set_status("e1", "cancelled")
+    store.set_status("e1", "running")  # From a thread that the cancel overtook.
+    record = store.get("e1")
+    assert record is not None
+    assert (record.status, record.started_at) == ("cancelled", None)
+
+
 def test_runs_are_stored_in_point_then_seed_order_with_progress(store: ExperimentStore) -> None:
     create(store)
     for point, seed in ((1, 2), (0, 2), (1, 1), (0, 1)):  # The order they finish in.

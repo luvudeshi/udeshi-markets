@@ -189,6 +189,9 @@ class ExperimentStore:
             raise ValueError(f"unknown status {status!r}")
         now = datetime.now(UTC)
         values: dict[str, Any] = {"status": status}
+        # An experiment that has ended stays so: a cancel can overtake the thread that is still
+        # marking the experiment as running.
+        unfinished = (experiments.c.id == experiment_id) & experiments.c.status.in_(UNFINISHED)
         if status == "running":
             values["started_at"] = now
         if status in ("completed", "failed", "cancelled"):
@@ -196,9 +199,7 @@ class ExperimentStore:
         if error is not None:
             values["error"] = error
         with self._lock, self._engine.begin() as connection:
-            connection.execute(
-                update(experiments).where(experiments.c.id == experiment_id).values(**values)
-            )
+            connection.execute(update(experiments).where(unfinished).values(**values))
 
     def mark_interrupted(self) -> int:
         """Experiments left unfinished by a previous process (it stopped mid-run) are marked
