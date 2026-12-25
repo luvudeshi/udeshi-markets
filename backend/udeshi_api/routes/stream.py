@@ -11,11 +11,18 @@ Protocol (server to client, JSON text frames):
 A connection starts with a snapshot, then receives incremental updates once per runner tick.
 A new snapshot arrives after a reset, or if the client fell so far behind that its buffer could
 not hold the updates. Client messages (text or binary) are ignored.
+
+With ``?format=2`` the same state travels in the compact encoding (see compact.py): one JSON
+array per tick, with books and bars only for the client's focus, which it sets with
+``?focus=ACME&interval_seconds=5`` and changes by sending
+``{"type": "focus", "symbol": "NOVA", "interval_seconds": 60}``.
 """
 
 import asyncio
 import contextlib
+import json
 import logging
+import math
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
@@ -23,7 +30,7 @@ from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from udeshi_api.deps import get_sessions_ws
 from udeshi_api.errors import ApiError
 from udeshi_api.hub import Subscriber
-from udeshi_api.sessions import SessionManager
+from udeshi_api.sessions import LiveSession, SessionManager
 
 router = APIRouter(tags=["stream"])
 logger = logging.getLogger("udeshi_api.stream")
@@ -31,6 +38,7 @@ logger = logging.getLogger("udeshi_api.stream")
 # Application-defined WebSocket close codes (4000-4999).
 CLOSE_UNKNOWN_SIMULATION = 4404
 CLOSE_UNKNOWN_SYMBOL = 4400
+CLOSE_UNKNOWN_FORMAT = 4400
 
 
 @router.websocket("/api/simulations/{simulation_id}/stream")
@@ -38,7 +46,14 @@ async def stream(
     websocket: WebSocket,
     simulation_id: str,
     sessions: Annotated[SessionManager, Depends(get_sessions_ws)],
-    symbols: Annotated[str | None, Query(description="Comma-separated; default: all.")] = None,
+    symbols: Annotated[
+        str | None, Query(description="Format 1 only. Comma-separated; default: all.")
+    ] = None,
+    stream_format: Annotated[str, Query(alias="format")] = "1",
+    focus: Annotated[str | None, Query(description="Format 2: the symbol looked at.")] = None,
+    interval_seconds: Annotated[
+        str | None, Query(description="Format 2: the width of the bars sent.")
+    ] = None,
 ) -> None:
     # Accept first: a close before the handshake completes reaches clients as an HTTP 403
     # with no code or reason, so they could not tell a missing simulation from a bad symbol.
@@ -48,8 +63,14 @@ async def stream(
     except ApiError as error:
         await websocket.close(code=CLOSE_UNKNOWN_SIMULATION, reason=error.message)
         return
+    if stream_format not in ("1", "2"):
+        await websocket.close(
+            code=CLOSE_UNKNOWN_FORMAT, reason=f"unknown stream format: {stream_format[:20]}"
+        )
+        return
+    compact = stream_format == "2"
     requested: frozenset[str] | None = None
-    if symbols:
+    if symbols and not compact:
         requested = frozenset(s.strip() for s in symbols.split(",") if s.strip())
         unknown = sorted(requested - set(session.simulation.config.symbols))
         if unknown:
@@ -58,10 +79,13 @@ async def stream(
             )
             return
 
-    subscriber = session.hub.subscribe(requested)  # Its queue starts with the snapshot.
+    # The subscriber's queue starts with the snapshot.
+    subscriber = session.hub.subscribe(
+        requested, focus=session.focus_on(focus, _number(interval_seconds)) if compact else None
+    )
     try:
         sender = asyncio.create_task(_forward(websocket, subscriber))
-        receiver = asyncio.create_task(_discard_incoming(websocket))
+        receiver = asyncio.create_task(_receive(websocket, session, subscriber))
         done, pending = await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
         for task in pending:
             task.cancel()
@@ -87,10 +111,36 @@ async def _forward(websocket: WebSocket, subscriber: Subscriber) -> None:
             return
 
 
-async def _discard_incoming(websocket: WebSocket) -> None:
-    """Reads and ignores client frames of either kind, so that a disconnect is noticed
-    promptly."""
+async def _receive(websocket: WebSocket, session: LiveSession, subscriber: Subscriber) -> None:
+    """Reads client frames of either kind, so that a disconnect is noticed promptly. Only a
+    compact subscriber's changes of focus mean anything; everything else is ignored."""
     while True:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
             return
+        if subscriber.focus is not None:
+            _refocus(session, subscriber, message.get("text"))
+
+
+def _refocus(session: LiveSession, subscriber: Subscriber, text: str | None) -> None:
+    try:
+        request = json.loads(text or "")
+    except (ValueError, RecursionError):
+        return
+    if not isinstance(request, dict) or request.get("type") != "focus":
+        return
+    symbol = request.get("symbol")
+    if not isinstance(symbol, str) or symbol not in session.simulation.config.symbols:
+        return
+    session.refocus(subscriber, session.focus_on(symbol, _number(request.get("interval_seconds"))))
+
+
+def _number(value: object) -> float | None:
+    """A client's number, given as one or as text; None for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and abs(number) < 1e9 else None

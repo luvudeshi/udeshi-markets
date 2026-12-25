@@ -70,7 +70,7 @@ Settings come from environment variables:
 | `GET /api/markets/{symbol}` | Summary plus depth totals, resting order count, notional. |
 | `GET /api/markets/{symbol}/orderbook?depth=10` | Aggregated levels per side, best first: price, quantity, order count, and `cumulative_quantity` (this level and every better one: the depth curve). |
 | `GET /api/markets/{symbol}/trades?limit=50` | The tape, oldest first, with each trade's `buyer` and `seller` (see below). No order ids. |
-| `GET /api/markets/{symbol}/history?interval_seconds=&limit=500` | Closed OHLCV bars. The interval must be a whole multiple of the simulation's bar interval. |
+| `GET /api/markets/{symbol}/history?interval_seconds=&limit=500` | Closed OHLCV bars, oldest first: the `limit` most recent. The interval must be a whole multiple of the simulation's bar interval. `after_seconds=` returns only the bars from the one that starts at (or contains) that time on, ending with the bar still forming, so a client can bring what it holds up to date. `current=true` adds the forming bar to any request, and `current=false` leaves it out. |
 | `GET /api/markets/{symbol}/orders` | Your (the API user's) resting orders. |
 | `POST /api/markets/{symbol}/orders` | Submit an order as the API user: `side`, `type` (`limit` or `market`), `price` (limit only), `quantity`, `time_in_force` (`gtc` or `ioc`), `self_trade_prevention`. It is processed immediately at the current simulated time, and the response includes its status and fills (201). |
 | `DELETE /api/markets/{symbol}/orders/{order_id}` | Cancel one of your resting orders. Another participant's order is reported as `order_not_found`, exactly like a missing one, so order ids cannot be probed. |
@@ -197,6 +197,51 @@ stored per run, not the full time series.
 4. **Close codes.** The server accepts the connection, then closes it with code `4404` for an
    unknown simulation or `4400` for an unknown symbol, with a reason. (Closing before accepting
    would reach clients as a bare HTTP 403.) Client messages, text or binary, are ignored.
+
+### Compact format
+
+`GET /api/simulations/{id}/stream?format=2&focus=ACME&interval_seconds=5` (WebSocket)
+
+The terminal uses this encoding. It carries the same state in about a quarter of the bytes
+(measured below), and the terminal never has to poll for bars. Everything said above holds,
+with these differences:
+
+* **One frame per tick.** Every frame is a JSON array of that tick's messages, to be applied in
+  order. `news`, `closed` and any other one-off message look exactly as in format 1.
+* **Arrays instead of objects**, with these columns:
+
+  | Row | Columns |
+  | --- | --- |
+  | Level (`bids`, `asks`) | `price`, `price_ticks`, `quantity`, `orders`, `cumulative_quantity` |
+  | Trade (`trades`) | `trade_id`, `time_seconds`, `price`, `price_ticks`, `quantity`, side (`1`: the buyer was the aggressor, `-1`: the seller), `buyer`, `seller` |
+  | Bar (`bars`) | `start_seconds`, `end_seconds`, `open`, `high`, `low`, `close`, `volume`, `trade_count`, `vwap` |
+
+* **A focus.** `book` and `bars` messages come only for the symbol the client is looking at,
+  with bars at the interval it asked for, aggregated by the server. A `bars` message
+  (`symbol`, `interval_seconds`, `bars`) holds every bar that changed since the last tick and
+  always ends with the bar still forming. Each row replaces the one with the same start. Trades
+  and market summaries come for every symbol.
+  * Without `focus`, or for an unknown symbol, the focus is the first symbol. Without
+    `interval_seconds`, or for one the bars cannot be aggregated to, it is the simulation's bar
+    interval. A client can therefore state its preference before it knows the simulation.
+  * The client changes it with `{"type": "focus", "symbol": "NOVA", "interval_seconds": 60}`.
+    The answer is `{"type": "focus", "symbol", "interval_seconds", "book", "bars"}`, with the
+    150 most recent bars. Any other client message is ignored.
+  * At most 150 bars are sent at once. After a longer jump the first of them starts later than
+    the client's last bar ends: `history?after_seconds=` has the ones between.
+* **Changes only.** `simulation`, `market` and the rows of `agents` hold their identifying field
+  (`type`, `symbol`, `id`) and the fields that changed. Merge them into what you hold.
+* **The snapshot** is `{"type": "snapshot", "run", "bar_interval_seconds", "simulation",
+  "markets": [{"symbol", "market", "trades"}], "focus": {"symbol", "interval_seconds", "book",
+  "bars"}, "agents", "news"}`. `run` counts the simulation's resets: bars held from the same run
+  stay valid across a reconnection, and those of another run do not.
+* **Limits.** A client more than 64 frames behind is sent a fresh snapshot. An unknown `format`
+  closes with `4400`. `symbols` applies to format 1 only.
+
+`backend/tests/test_stream_compact.py` checks that both formats decode to the same state, and
+records a short run in both (`frontend/src/lib/stream/recording.json`) for the terminal's own
+decoder to be tested against. After a change to either format, record it again with
+`RECORD=1 uv run pytest backend/tests/test_stream_compact.py -k recording`.
 
 ## Concurrency model
 

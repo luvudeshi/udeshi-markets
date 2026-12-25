@@ -23,9 +23,9 @@ from udeshi_api.serialization import (
     book_out,
     market_detail_out,
     market_out,
-    recent_bars,
 )
 from udeshi_api.settings import MAX_BOOK_DEPTH
+from udeshi_markets.simulation import seconds
 
 router = APIRouter(prefix="/api/markets", tags=["markets"])
 
@@ -94,24 +94,38 @@ async def get_history(
         float | None, Query(gt=0, le=MAX_DURATION_SECONDS, allow_inf_nan=False)
     ] = None,
     limit: Annotated[int, Query(ge=1, le=10_000)] = 500,
+    after_seconds: Annotated[
+        float | None,
+        Query(
+            ge=0,
+            le=MAX_DURATION_SECONDS,
+            allow_inf_nan=False,
+            description="Only bars from the one that starts at (or contains) this time on.",
+        ),
+    ] = None,
+    current: Annotated[
+        bool | None,
+        Query(description="End with the bar still forming. Default: only with after_seconds."),
+    ] = None,
     simulation_id: SimulationId = None,
 ) -> list[BarOut]:
-    """Closed OHLCV bars, oldest first. ``interval_seconds`` must be a whole multiple of the
-    simulation's bar interval (the default)."""
+    """OHLCV bars, oldest first, at most the ``limit`` most recent. ``interval_seconds`` must be
+    a whole multiple of the simulation's bar interval (the default). To keep a chart up to date,
+    ask with ``after_seconds`` set to the start of the last bar you hold: the answer replaces
+    that bar and adds the later ones."""
     session = sessions.resolve(simulation_id)
     instrument = session.instrument(symbol)
-    base = session.simulation.config.bar_interval_ns
-    factor = 1
-    if interval_seconds is not None:
-        requested = round(interval_seconds * 1_000_000_000)
-        if requested < base or requested % base != 0:
-            raise ApiError(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "invalid_interval",
-                f"interval must be a whole multiple of the bar interval ({base / 1e9:g} s)",
-            )
-        factor = requested // base
-    bars = recent_bars(session.simulation.recorder.bars(instrument), base, factor, limit)
+    factor = 1 if interval_seconds is None else session.factor(interval_seconds)
+    if factor is None:
+        base = session.simulation.config.bar_interval_ns
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invalid_interval",
+            f"interval must be a whole multiple of the bar interval ({base / 1e9:g} s)",
+        )
+    since = None if after_seconds is None else seconds(after_seconds)
+    forming = since is not None if current is None else current
+    bars = session.bars(instrument, factor, limit, since=since, forming=forming)
     fmt = session.formats[instrument]
     return [bar_out(bar, fmt) for bar in bars]
 

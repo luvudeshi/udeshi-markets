@@ -256,8 +256,10 @@ export interface paths {
         };
         /**
          * Get History
-         * @description Closed OHLCV bars, oldest first. ``interval_seconds`` must be a whole multiple of the
-         *     simulation's bar interval (the default).
+         * @description OHLCV bars, oldest first, at most the ``limit`` most recent. ``interval_seconds`` must be
+         *     a whole multiple of the simulation's bar interval (the default). To keep a chart up to date,
+         *     ask with ``after_seconds`` set to the start of the last bar you hold: the answer replaces
+         *     that bar and adds the later ones.
          */
         get: operations["get_history_api_markets__symbol__history_get"];
         put?: never;
@@ -2171,6 +2173,10 @@ export interface operations {
             query?: {
                 interval_seconds?: number | null;
                 limit?: number;
+                /** @description Only bars from the one that starts at (or contains) this time on. */
+                after_seconds?: number | null;
+                /** @description End with the bar still forming. Default: only with after_seconds. */
+                current?: boolean | null;
                 /** @description Defaults to the active (most recently created) simulation. */
                 simulation_id?: string | null;
             };

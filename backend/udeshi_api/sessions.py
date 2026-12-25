@@ -19,10 +19,11 @@ from datetime import UTC, datetime
 
 from fastapi import status
 
+from udeshi_api.compact import CompactStream, Focus
 from udeshi_api.counterparties import Counterparties
 from udeshi_api.errors import ApiError, not_found
 from udeshi_api.experiment_schemas import AnalyticsOut
-from udeshi_api.hub import Message, StreamHub
+from udeshi_api.hub import Message, StreamHub, Subscriber
 from udeshi_api.manual import MANUAL_TRADER_ID as MANUAL_TRADER_ID  # Re-exported.
 from udeshi_api.manual import ManualTrader
 from udeshi_api.participants import STATUS_NAMES, ParticipantViews, news_out, reason_name
@@ -51,6 +52,7 @@ from udeshi_api.serialization import (
     book_out,
     market_out,
     open_order_out,
+    recent_bars,
     trade_out,
 )
 from udeshi_api.settings import Settings
@@ -164,8 +166,15 @@ class LiveSession:
         self._last_leaderboard: list[Message] | None = None
         # A batch can hold more trades than the tape (and the counterparty ledger) keeps; only
         # the ones still recorded are streamed, so every streamed trade names both sides.
-        self._stream_trades = min(STREAM_TRADE_LIMIT, settings.trade_history_limit)
-        self.hub = StreamHub(settings.stream_queue_size, self.snapshot_message)
+        self.stream_trades = min(STREAM_TRADE_LIMIT, settings.trade_history_limit)
+        self.book_depth = settings.stream_book_depth
+        self.run = 0
+        """How many times the session was reset: bars and trades of one run never mix with
+        another's."""
+        self._compact = CompactStream(self)
+        self.hub = StreamHub(
+            settings.stream_queue_size, self.snapshot_message, self._compact.snapshot
+        )
         self.runner = LiveRunner(
             self,
             tick_seconds=settings.tick_seconds,
@@ -263,6 +272,49 @@ class LiveSession:
         symbols = self.config.symbols
         return [news_out(item, symbols) for item in self._simulation.recent_news(limit)]
 
+    def recent_news(self) -> list[NewsOut]:
+        """The news items a snapshot carries."""
+        return self.news(SNAPSHOT_NEWS)
+
+    def bars(
+        self,
+        instrument: int,
+        factor: int,
+        limit: int,
+        *,
+        since: int | None = None,
+        forming: bool = False,
+    ) -> list[Bar]:
+        """The ``limit`` most recent bars ``factor`` bar intervals wide, from the one containing
+        ``since`` on; with ``forming``, the one still open is the last."""
+        recorder = self._simulation.recorder
+        started = self._simulation.state is not SimulationState.CREATED
+        return recent_bars(
+            recorder.bars(instrument),
+            self._simulation.config.bar_interval_ns,
+            factor,
+            limit,
+            since=since,
+            forming=recorder.forming_bar(instrument) if forming and started else None,
+        )
+
+    def factor(self, interval_seconds: float) -> int | None:
+        """How many bar intervals ``interval_seconds`` is, or None if not a whole number."""
+        base = self._simulation.config.bar_interval_ns
+        requested = round(interval_seconds * 1_000_000_000)
+        return requested // base if requested >= base and requested % base == 0 else None
+
+    def focus_on(self, symbol: str | None, interval_seconds: float | None) -> Focus:
+        """The focus a compact stream asks for: the first instrument and the bar interval stand
+        in for anything missing or impossible, so a client can state its preference before it
+        knows the simulation."""
+        instrument = None if symbol is None else self._simulation.exchange.find_instrument(symbol)
+        factor = None if interval_seconds is None else self.factor(interval_seconds)
+        return Focus(instrument or 0, factor or 1)
+
+    def refocus(self, subscriber: Subscriber, focus: Focus) -> None:
+        self.hub.refocus(subscriber, focus, self._compact.focus(focus))
+
     def instrument(self, symbol: str) -> int:
         found = self._simulation.exchange.find_instrument(symbol)
         if found is None:
@@ -293,6 +345,7 @@ class LiveSession:
     async def reset(self) -> None:
         await self.runner.stop()
         self._simulation.reset()  # Also resets the observer (SimulationObserver.on_reset).
+        self.run += 1
         self.error = None
         # The previous state no longer applies (trade ids even restart at 1), so incremental
         # updates cannot express the change: every subscriber gets a fresh snapshot instead.
@@ -433,9 +486,9 @@ class LiveSession:
         )
 
     def status_message(self) -> Message:
-        return {"type": "simulation", **self._status()}
+        return {"type": "simulation", **self.status_fields()}
 
-    def _status(self) -> Message:
+    def status_fields(self) -> Message:
         simulation = self._simulation
         return {
             "id": self._id,
@@ -476,7 +529,7 @@ class LiveSession:
             )
         return {
             "type": "snapshot",
-            "simulation": self._status(),
+            "simulation": self.status_fields(),
             "markets": markets,
             "agents": [agent.model_dump() for agent in self.agents()],
             "news": [
@@ -488,17 +541,28 @@ class LiveSession:
 
     def publish_changes(self) -> None:
         changes = self._simulation.drain_changes()
-        batch: list[tuple[Message, str | None]] = []
-        status_message = self.status_message()
-        if status_message != self._last_status:  # Unchanged while paused: say nothing.
-            batch.append((status_message, None))
+        status_message: Message | None = self.status_message()
+        if status_message == self._last_status:  # Unchanged while paused: say nothing.
+            status_message = None
+        else:
             self._last_status = status_message
-        if self.hub.subscriber_count:  # Payloads are built only if someone will receive them.
+        if not self.hub.subscriber_count:
+            return  # Payloads are built only if someone will receive them.
+        announcements = self._announcements(changes)
+        leaderboard = self._leaderboard_update()
+        if self.hub.has_subscribers(compact=False):
+            batch: list[tuple[Message, str | None]] = []
+            if status_message is not None:
+                batch.append((status_message, None))
+            batch.extend(announcements)
             batch.extend(self._updates(changes))
-            leaderboard = self._leaderboard_update()
             if leaderboard is not None:
                 batch.append((leaderboard, None))
-        self.hub.publish(batch)
+            self.hub.publish(batch)
+        if self.hub.has_subscribers(compact=True):
+            messages = [message for message, _ in announcements]
+            frame = self._compact.frame(changes, status_message, messages, leaderboard)
+            self.hub.publish_frame(frame.text)
 
     def _leaderboard_update(self) -> Message | None:
         """The ``agents`` message: at most once per LEADERBOARD_SECONDS of wall time, only when
@@ -515,7 +579,14 @@ class LiveSession:
         self._last_leaderboard = board
         return {"type": "agents", "agents": board}
 
+    def _announcements(self, changes: ChangeSet) -> list[tuple[Message, str | None]]:
+        """One-off messages, the same in both formats, each with the symbol it is about. They
+        come before the market data of the same tick, which holds the market's reaction."""
+        items = [news_out(news, self._simulation.config.symbols) for news in changes.news]
+        return [({"type": "news", **item.model_dump()}, item.symbol) for item in items]
+
     def _updates(self, changes: ChangeSet) -> list[tuple[Message, str]]:
+        """Format 1's market data."""
         symbols = self._simulation.config.symbols
         exchange = self._simulation.exchange
         trades_by_instrument: dict[int, list[PublicTrade]] = {}
@@ -525,9 +596,6 @@ class LiveSession:
         for bar in changes.bars:
             bars_by_instrument.setdefault(bar.instrument, []).append(bar)
         updates: list[tuple[Message, str]] = []
-        for news in changes.news:  # First: the market's reaction follows in the same batch.
-            item = news_out(news, symbols)
-            updates.append(({"type": "news", **item.model_dump()}, item.symbol))
         for instrument in sorted(changes.instruments | trades_by_instrument.keys()):
             symbol = symbols[instrument]
             fmt = self.formats[instrument]
@@ -538,7 +606,7 @@ class LiveSession:
                 # Like bars: a jump in time can trade more than the tape keeps. Clients get
                 # the newest trades, each with its buyer and seller, and a count of the rest.
                 trades = trades_by_instrument[instrument]
-                streamed = trades[-self._stream_trades :]
+                streamed = trades[-self.stream_trades :]
                 message = {
                     "type": "trades",
                     "symbol": symbol,
@@ -565,7 +633,7 @@ class LiveSession:
         return book_out(
             self._simulation.exchange,
             instrument,
-            self._settings.stream_book_depth,
+            self.book_depth,
             self.formats[instrument],
             self._simulation.now,
         )
