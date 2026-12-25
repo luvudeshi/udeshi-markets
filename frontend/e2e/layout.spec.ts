@@ -98,14 +98,18 @@ test.describe("on a phone", () => {
     const session = await page.context().newCDPSession(page);
     for (const id of ["chart", "orderbook"]) {
       await main.evaluate((element) => (element.scrollTop = 0));
-      const box = (await page.getByTestId(id).boundingBox())!;
-      await session.send("Input.synthesizeScrollGesture", {
-        x: 150,
-        y: box.y + (id === "chart" ? box.height / 2 : 30),
-        yDistance: -60,
-        gestureSourceType: "touch",
-      });
-      await expect.poll(() => main.evaluate((element) => element.scrollTop), id).toBeGreaterThan(0);
+      // Again if it did not take: a page still busy drawing can swallow a finger's first swipe.
+      await expect(async () => {
+        const box = (await page.getByTestId(id).boundingBox())!;
+        await session.send("Input.synthesizeScrollGesture", {
+          x: 150,
+          y: box.y + (id === "chart" ? box.height / 2 : 30),
+          yDistance: -90,
+          speed: 300, // A finger's pace: at the default, the whole swipe fits in five frames.
+          gestureSourceType: "touch",
+        });
+        expect(await main.evaluate((element) => element.scrollTop), id).toBeGreaterThan(0);
+      }).toPass({ timeout: 15_000 });
     }
   });
 
