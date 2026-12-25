@@ -18,7 +18,7 @@ export const KINDS: readonly { kind: EventKind; label: string }[] = [
 /** Changes of a market's value, in percent. */
 export const CHANGES = [-8, -3, 3, 8] as const;
 export const QUANTITIES = [50, 200, 500, 1_000] as const;
-export const SPELLS = [30, 60, 120, 300] as const;
+export const SPELLS = [60, 120, 300] as const; // Half a minute is too short to show.
 
 export type OrderSide = "buy" | "sell";
 
@@ -97,7 +97,7 @@ export function watchFor(
   simulation: Pick<SimulationOut, "agents" | "market"> | undefined,
 ): string {
   if (kind === "volatility") {
-    return "No direction, just more of everything: in our tests, twice the trades and a price range 1.7 times as wide.";
+    return "No direction, just more of everything. In our tests a volatile minute had twice the trades of the minute before it, and a price range 1.7 times as wide.";
   }
   if (kind === "liquidity") {
     return form.side === "sell"

@@ -87,9 +87,9 @@ test("a shock, a big order and a volatile spell each do what they say", async ({
   await expect(page.getByTestId("event-card").first()).toContainText("Forced sale of 50 QUANT");
 
   await kind(page, "Volatility").click();
-  await page.getByRole("radio", { name: "30 s" }).click();
+  await page.getByRole("radio", { name: "1 min" }).click();
   await page.getByTestId("event-submit").click();
-  await expect(page.getByTestId("event-card").first()).toContainText("Volatile 30 s");
+  await expect(page.getByTestId("event-card").first()).toContainText("Volatile 1 min");
   // Another market's chart has the spell, which is everybody's, and not the other two.
   await expect(page.getByTestId("chart")).toHaveAttribute("data-events", "3");
   await page.locator('[data-testid="market-row"][data-symbol="ACME"]').click();
