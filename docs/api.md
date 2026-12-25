@@ -73,7 +73,7 @@ simulation is running or paused. The body depends on `type`:
 
 | `type` | Other fields | Effect |
 | --- | --- | --- |
-| `news` | `symbol`, `change_percent` (−20 to 20, not 0), `headline` (optional, at most 120 printable characters) | The fundamental value changes and every agent is told. It appears in `GET /api/news` with `source: "visitor"`. |
+| `news` | `symbol`, `change_percent` (−20 to 20, at least 0.01 either way), `headline` (optional, at most 120 printable characters) | The fundamental value changes and every agent is told. It appears in `GET /api/news` with `source: "visitor"`. |
 | `shock` | `symbol`, `change_percent` | The same change, unannounced. |
 | `liquidity` | `symbol`, `side`, `quantity` | A market order from the market environment. |
 | `volatility` | `seconds` (1 to 3600, simulated) | The high-volatility regime for that long. |

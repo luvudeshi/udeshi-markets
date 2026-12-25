@@ -1,12 +1,37 @@
-"""Turning the API's agent and market settings into the library's configurations (shared by
-live simulations and experiments)."""
+"""Turning the API's settings into the library's configurations (shared by live simulations,
+their replays and experiments)."""
 
-from udeshi_api.schemas import AgentsIn, MarketIn
+from udeshi_api.schemas import AgentsIn, MarketIn, SimulationCreate
+from udeshi_api.settings import Settings
 from udeshi_markets.agents import PopulationConfig
-from udeshi_markets.simulation import EnvironmentConfig, PairConfig
+from udeshi_markets.simulation import (
+    DEFAULT_INSTRUMENTS,
+    EnvironmentConfig,
+    InstrumentConfig,
+    PairConfig,
+    SimulationConfig,
+    seconds,
+)
 
 DEFAULT_PAIR = ("ACME", "NOVA")
 """The pair used when no pairs are given, if both symbols exist."""
+
+
+def simulation_config(body: SimulationCreate, settings: Settings) -> SimulationConfig:
+    """The kernel's configuration. Raises ValueError for anything the library rejects."""
+    return SimulationConfig(
+        instruments=DEFAULT_INSTRUMENTS
+        if body.instruments is None
+        else tuple(
+            InstrumentConfig(i.symbol, i.reference_price, i.tick_size) for i in body.instruments
+        ),
+        duration_ns=seconds(body.duration_seconds),
+        seed=body.seed,
+        order_latency_ns=round(body.order_latency_ms * 1_000_000),
+        bar_interval_ns=seconds(body.bar_interval_seconds),
+        initial_cash=body.initial_cash,
+        trade_history_limit=settings.trade_history_limit,
+    )
 
 
 def market_configs(

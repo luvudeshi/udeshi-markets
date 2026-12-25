@@ -149,6 +149,8 @@ def test_events_without_a_viewer_are_not_streamed_twice(client: TestClient) -> N
         {},
         {"type": "earthquake"},
         {**NEWS, "change_percent": 0},
+        {**NEWS, "change_percent": 1e-20},  # Not zero, but 1 + 1e-22 is 1.
+        {"type": "shock", "symbol": "ACME", "change_percent": -0.009},
         {**NEWS, "change_percent": 20.5},
         {**NEWS, "change_percent": -21},
         {**NEWS, "headline": "x" * 121},
@@ -257,6 +259,10 @@ def test_the_input_log_reproduces_the_run(
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(stopped)))
     assert replay.main() == 1
     assert "identical" not in capsys.readouterr().out
+    # What curl passes on for a simulation that is gone.
+    monkeypatch.setattr("sys.stdin", io.StringIO(client.get("/api/simulations/x/inputs").text))
+    assert replay.main() == 1
+    assert "not an input log" in capsys.readouterr().out
 
 
 def test_a_run_without_inputs_or_agents_has_a_log_too(client: TestClient) -> None:

@@ -2527,7 +2527,7 @@
         "description": "Public news: the fundamental value moves and every agent is told.",
         "properties": {
           "change_percent": {
-            "description": "Change of the fundamental value, in percent; not zero.",
+            "description": "Change of the fundamental value, in percent; at least 0.01 either way.",
             "maximum": 20.0,
             "minimum": -20.0,
             "title": "Change Percent",
@@ -3332,7 +3332,7 @@
         "description": "An unannounced jump of the fundamental value: agents can only infer it.",
         "properties": {
           "change_percent": {
-            "description": "Change of the fundamental value, in percent; not zero.",
+            "description": "Change of the fundamental value, in percent; at least 0.01 either way.",
             "maximum": 20.0,
             "minimum": -20.0,
             "title": "Change Percent",

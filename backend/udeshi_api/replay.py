@@ -11,26 +11,24 @@ from __future__ import annotations
 
 import sys
 
-from udeshi_api.configs import market_configs
+from pydantic import ValidationError
+
+from udeshi_api.configs import market_configs, simulation_config
 from udeshi_api.manual import MANUAL_TRADER_ID
 from udeshi_api.schemas import InputOut, InputsOut, MarketIn, SimulationCreate
 from udeshi_api.sessions import LiveSession
 from udeshi_api.settings import Settings
 from udeshi_markets import OrderType, SelfTradePrevention, Side, TimeInForce
 from udeshi_markets.simulation import (
-    DEFAULT_INSTRUMENTS,
     CancelArrival,
-    InstrumentConfig,
     LiquidityEvent,
     NewsEvent,
     OrderArrival,
     OrderIntent,
     RecordedInput,
     ShockEvent,
-    SimulationConfig,
     VolatilityEvent,
     replay,
-    seconds,
 )
 
 _SIDES = {"buy": Side.BUY, "sell": Side.SELL}
@@ -46,19 +44,7 @@ def offline_session(request: SimulationCreate, settings: Settings | None = None)
     """The session the API would create for ``request``, to be driven directly: nothing paces
     it and no event loop is needed."""
     settings = settings or Settings()
-    config = SimulationConfig(
-        instruments=DEFAULT_INSTRUMENTS
-        if request.instruments is None
-        else tuple(
-            InstrumentConfig(i.symbol, i.reference_price, i.tick_size) for i in request.instruments
-        ),
-        duration_ns=seconds(request.duration_seconds),
-        seed=request.seed,
-        order_latency_ns=round(request.order_latency_ms * 1_000_000),
-        bar_interval_ns=seconds(request.bar_interval_seconds),
-        initial_cash=request.initial_cash,
-        trade_history_limit=settings.trade_history_limit,
-    )
+    config = simulation_config(request, settings)
     population, environment = (
         (None, None)
         if request.agents is None and request.market is None
@@ -127,7 +113,11 @@ def reproduce(log: InputsOut) -> str:
 
 
 def main() -> int:
-    log = InputsOut.model_validate_json(sys.stdin.read())
+    try:
+        log = InputsOut.model_validate_json(sys.stdin.read())
+    except ValidationError as error:
+        print(f"not an input log: {error}")
+        return 1
     try:
         digest = reproduce(log)
     except ValueError as error:  # Incomplete, or its inputs do not fit the run.

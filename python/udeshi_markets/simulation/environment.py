@@ -47,7 +47,7 @@ ENVIRONMENT_ID = 999_999
 
 MAX_EXTERNAL_FACTOR = 10.0
 """An external jump may not take a fundamental value further than this factor from where it
-started, so that no sequence of them can push prices out of the engine's range."""
+started, so that a sequence of them cannot walk prices off without bound."""
 
 _FORCED_CALM = "forced_calm"
 """Timer that ends an externally forced volatile regime."""

@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Response, status
 
-from udeshi_api.configs import market_configs
+from udeshi_api.configs import market_configs, simulation_config
 from udeshi_api.deps import Sessions
 from udeshi_api.errors import ApiError
 from udeshi_api.experiment_schemas import AnalyticsOut
@@ -19,11 +19,8 @@ from udeshi_api.schemas import (
 from udeshi_api.settings import Settings
 from udeshi_markets.agents import PopulationConfig
 from udeshi_markets.simulation import (
-    DEFAULT_INSTRUMENTS,
     EnvironmentConfig,
-    InstrumentConfig,
     SimulationConfig,
-    seconds,
 )
 
 router = APIRouter(prefix="/api/simulations", tags=["simulations"])
@@ -31,22 +28,7 @@ router = APIRouter(prefix="/api/simulations", tags=["simulations"])
 
 def _config(body: SimulationCreate, settings: Settings) -> SimulationConfig:
     try:
-        instruments = (
-            DEFAULT_INSTRUMENTS
-            if body.instruments is None
-            else tuple(
-                InstrumentConfig(i.symbol, i.reference_price, i.tick_size) for i in body.instruments
-            )
-        )
-        config = SimulationConfig(
-            instruments=instruments,
-            duration_ns=seconds(body.duration_seconds),
-            seed=body.seed,
-            order_latency_ns=round(body.order_latency_ms * 1_000_000),
-            bar_interval_ns=seconds(body.bar_interval_seconds),
-            initial_cash=body.initial_cash,
-            trade_history_limit=settings.trade_history_limit,
-        )
+        config = simulation_config(body, settings)
     except ValueError as error:
         raise _invalid(str(error)) from error
     per_instrument = -(-config.duration_ns // config.bar_interval_ns)  # Ceiling division.

@@ -138,16 +138,22 @@ class OrderIn(_Model):
         return self
 
 
+MIN_CHANGE_PERCENT = 0.01
+"""Smallest jump: a much smaller one vanishes in rounding (1 + 1e-18 is 1) and moves nothing."""
+
+
 class _JumpIn(_Model):
     symbol: str = Field(pattern=SYMBOL_PATTERN)
     change_percent: float = Field(
-        ge=-20, le=20, description="Change of the fundamental value, in percent; not zero."
+        ge=-20,
+        le=20,
+        description="Change of the fundamental value, in percent; at least 0.01 either way.",
     )
 
     @model_validator(mode="after")
-    def _not_zero(self) -> "_JumpIn":
-        if self.change_percent == 0:
-            raise ValueError("change_percent must not be zero")
+    def _moves_something(self) -> "_JumpIn":
+        if abs(self.change_percent) < MIN_CHANGE_PERCENT:
+            raise ValueError(f"change_percent must be at least {MIN_CHANGE_PERCENT:g} either way")
         return self
 
 

@@ -192,12 +192,13 @@ A visitor can act on a running or paused market in two ways: trade in it, or cau
   a mean-reverting deviation, so a jump in the follower alone goes into the deviation and fades
   with the pair's half-life (120 s by default).
 * **Limits.** An event needs a market environment and an active simulation. No jump may take a
-  value further than tenfold from where it started (`ExternalJumpError`), so no sequence of
-  events can push prices out of the engine's range. The API adds its own limits: ±20% per jump
-  and 200 events per run.
+  value further than tenfold from where it started (`ExternalJumpError`), so a sequence of
+  events cannot walk prices off without bound. The API adds its own limits: 0.01% to 20% per
+  jump, either way, and 200 events per run.
 
 **How a run with inputs stays deterministic.** An input depends on when somebody clicked, so it
 is not a function of the seed. It is made part of the run instead:
+
 1. **Position.** Every input is recorded with the simulated time and the number of queued events
    processed before it (`simulation.inputs`). The count is needed because several events can
    share one instant: the time alone would not say between which two of them the input fell.

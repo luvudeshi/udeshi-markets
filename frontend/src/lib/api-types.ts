@@ -1592,7 +1592,7 @@ export interface components {
         NewsEventIn: {
             /**
              * Change Percent
-             * @description Change of the fundamental value, in percent; not zero.
+             * @description Change of the fundamental value, in percent; at least 0.01 either way.
              */
             change_percent: number;
             /**
@@ -1914,7 +1914,7 @@ export interface components {
         ShockEventIn: {
             /**
              * Change Percent
-             * @description Change of the fundamental value, in percent; not zero.
+             * @description Change of the fundamental value, in percent; at least 0.01 either way.
              */
             change_percent: number;
             /** Symbol */
