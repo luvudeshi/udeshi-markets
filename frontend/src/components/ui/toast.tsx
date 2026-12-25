@@ -88,7 +88,8 @@ function ToastCard({ item }: { item: ToastItem }) {
   );
 }
 
-/** Where toasts appear: under the top bar, on the right. Mounted once, in the root layout. It is
+/** Where toasts appear: under the top bar, on the right, or in the middle on a screen with three
+ * columns, clear of the order book. Mounted once, in the root layout. It is
  * a popover, because the menu and the dialogs are drawn above everything that is not, and it is
  * always there, because a screen reader announces what is added to a region it knows. */
 export function Toaster() {
@@ -106,7 +107,7 @@ export function Toaster() {
       ref={region}
       popover="manual"
       aria-live="polite"
-      className="pointer-events-none fixed inset-auto top-14 right-3 m-0 w-96 max-w-[calc(100vw-24px)] flex-col gap-1.5 overflow-visible border-0 bg-transparent p-0 text-text open:flex"
+      className="pointer-events-none fixed inset-auto top-14 right-3 m-0 w-96 max-w-[calc(100vw-24px)] lg:inset-x-0 lg:mx-auto flex-col gap-1.5 overflow-visible border-0 bg-transparent p-0 text-text open:flex"
     >
       {items.map((item) => (
         <ToastCard key={item.id} item={item} />

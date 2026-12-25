@@ -66,9 +66,11 @@
   }
 }
 
-/* Row heights: read-only rows, and rows that open or select something. */
+/* Row heights: read-only rows, rows that open or select something, and the book's (dense for a
+   mouse though they can be pressed). */
 :root {
   --row: 1.1875rem;
+  --row-book: var(--row);
   --row-tap: 1.375rem;
 }
 @media (height >= 60rem) {
@@ -91,6 +93,7 @@
   :root {
     --row: 1.5rem;
     --row-tap: 2.75rem;
+    --row-book: 2.75rem;
   }
 }
 

@@ -1,11 +1,6 @@
 "use client";
 
-import type {
-  ButtonHTMLAttributes,
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
-} from "react";
+import type { ButtonHTMLAttributes, ComponentProps, ReactNode, SelectHTMLAttributes } from "react";
 
 import { useRoving } from "./roving";
 
@@ -104,7 +99,7 @@ export function Field({
 const INPUT =
   "num h-7 w-full min-w-0 rounded-[2px] border border-control bg-bg px-2 text-data text-text placeholder:text-faint focus:border-accent/70 focus:outline-none disabled:opacity-50 touch:h-11 touch:text-base";
 
-export function TextInput({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function TextInput({ className = "", ...props }: ComponentProps<"input">) {
   return <input className={`${INPUT} ${className}`} {...props} />;
 }
 

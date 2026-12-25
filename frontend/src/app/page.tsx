@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Activity, type ReactNode } from "react";
 
+import { AccountSync } from "@/components/account/AccountSync";
 import { OrderBook } from "@/components/book/OrderBook";
 import { useControls } from "@/components/controls/controls-store";
 import { NoSimulation } from "@/components/controls/NoSimulation";
@@ -55,7 +56,7 @@ export default function TerminalPage() {
     `${view === pane ? "" : "max-md:hidden"} ${side === pane ? "" : "md:max-lg:hidden"} max-md:min-h-64 max-md:flex-1 md:max-lg:col-start-1 md:max-lg:row-start-4`;
   const behind = (pane: "agents" | "news" | "markets") =>
     (phone && view !== pane) || (tablet && side !== pane);
-  const executing = view === "tape" || view === "trade";
+  const executing = view === "tape" || view === "trade" || view === "portfolio";
 
   return (
     <div className="flex h-dvh flex-col" data-calm={calm || undefined}>
@@ -65,6 +66,7 @@ export default function TerminalPage() {
       </TopBar>
       <SessionBanner />
       <TerminalStream />
+      <AccountSync />
       <LiveTitle />
       <main
         id="panels"

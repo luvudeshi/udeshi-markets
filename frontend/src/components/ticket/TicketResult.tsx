@@ -1,33 +1,21 @@
 "use client";
 
 import { fmtInt, fmtNumber } from "@/lib/format";
-import type { OrderOut } from "@/lib/types";
 
-import type { ErrorDescription } from "@/lib/errors";
+import { describeOrder, describeRefusal, type Outcome, type OutcomeTone } from "./outcome";
 
-export type Outcome =
-  { kind: "order"; order: OrderOut } | { kind: "error"; problem: ErrorDescription };
-
-const STATUS: Record<OrderOut["status"], { label: string; tone: string }> = {
-  filled: { label: "Filled", tone: "text-bid border-bid/50 bg-bid-soft" },
-  resting: { label: "Resting", tone: "text-accent border-accent/50 bg-accent-soft" },
-  cancelled: { label: "Cancelled", tone: "text-muted border-line-strong bg-raised" },
-  rejected: { label: "Rejected", tone: "text-ask border-ask/50 bg-ask-soft" },
+const TONES: Record<OutcomeTone, string> = {
+  good: "text-bid border-bid/50 bg-bid-soft",
+  waiting: "text-accent border-accent/50 bg-accent-soft",
+  none: "text-muted border-line-strong bg-raised",
+  bad: "text-ask border-ask/50 bg-ask-soft",
 };
 
-function Quantity({ label, value }: { label: string; value: number }) {
-  return (
-    <span className="flex items-baseline gap-1">
-      <span className="label-caps">{label}</span>
-      <span className="num text-text">{fmtInt(value)}</span>
-    </span>
-  );
-}
-
-/** What the exchange did with the last order: its status, quantities and fills, exactly as the
- * API reported them; or why the API refused it. */
-export function TicketResult({ outcome, decimals }: { outcome: Outcome; decimals: number }) {
+/** What became of the last order: in words, then each fill if there were several. */
+export function TicketResult({ outcome, tick }: { outcome: Outcome; tick: string }) {
   if (outcome.kind === "error") {
+    const { code } = outcome.problem;
+    const { label, title, detail } = describeRefusal(outcome.problem, tick);
     return (
       <div
         data-testid="ticket-result"
@@ -35,44 +23,36 @@ export function TicketResult({ outcome, decimals }: { outcome: Outcome; decimals
         role="alert"
         className="border border-ask/40 bg-ask-soft px-2 py-1.5 text-data"
       >
-        <span className="num text-ask">{outcome.problem.code}</span>
-        <span className="text-text"> · {outcome.problem.message}</span>
-        {outcome.problem.lines.map((line) => (
-          <div key={line} className="text-text">
-            {line}
-          </div>
-        ))}
+        <div className="flex items-start gap-2">
+          <span className={`label-caps border px-1 ${TONES.bad}`}>{label}</span>
+          <span className="min-w-0 flex-1 font-medium text-text">{title}</span>
+        </div>
+        <div className="mt-0.5 flex items-baseline justify-between gap-2 text-muted">
+          <span>{detail}</span>
+          <span className="num text-2xs">{code}</span>
+        </div>
       </div>
     );
   }
-  const { order } = outcome;
-  const status = STATUS[order.status];
-  const reason = order.reject_reason ?? order.cancel_reason;
+  const { order, request, decimals } = outcome;
+  const { label, tone, title, detail } = describeOrder(request, order, decimals);
   return (
     <div
       data-testid="ticket-result"
       data-status={order.status}
       role="status"
-      className="flex flex-col gap-1 border border-line bg-raised px-2 py-1.5 text-data"
+      className="flex flex-col gap-0.5 border border-line bg-raised px-2 py-1.5 text-data"
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className={`label-caps border px-1 ${status.tone}`}>{status.label}</span>
-        {order.order_id !== null && (
-          <span className="num text-2xs text-faint">#{order.order_id}</span>
-        )}
+      <div className="flex items-start gap-2">
+        <span className={`label-caps border px-1 whitespace-nowrap ${TONES[tone]}`}>{label}</span>
+        <span className="min-w-0 flex-1 font-medium text-text">{title}</span>
       </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-0.5">
-        <Quantity label="Filled" value={order.filled_quantity} />
-        <Quantity label="Resting" value={order.resting_quantity} />
-        <Quantity label="Cancelled" value={order.cancelled_quantity} />
-      </div>
-      {reason !== null && (
-        <div className="text-muted">
-          Reason: <span className="num text-text">{reason.replaceAll("_", " ")}</span>
-        </div>
-      )}
-      {order.fills.length > 0 && (
-        <ul className="flex flex-col border-t border-line pt-1" aria-label="Fills">
+      {detail !== null && <div className="text-muted">{detail}</div>}
+      {order.fills.length > 1 && (
+        <ul
+          className="mt-0.5 flex max-h-24 flex-col overflow-y-auto border-t border-line pt-0.5"
+          aria-label="Fills"
+        >
           {order.fills.map((fill) => (
             <li
               key={fill.trade_id}
@@ -83,9 +63,7 @@ export function TicketResult({ outcome, decimals }: { outcome: Outcome; decimals
               <span>
                 {fmtInt(fill.quantity)} @ {fmtNumber(fill.price, decimals)}
               </span>
-              <span className="text-faint">
-                {fill.is_aggressor ? "taker" : "maker"} · trade {fill.trade_id}
-              </span>
+              <span className="text-faint">trade {fill.trade_id}</span>
             </li>
           ))}
         </ul>
