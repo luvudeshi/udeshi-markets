@@ -10,6 +10,8 @@ import type {
   BarOut,
   CancelOut,
   ComparisonResultOut,
+  EventIn,
+  EventOut,
   ExperimentDetailOut,
   ExperimentIn,
   ExperimentOut,
@@ -92,6 +94,8 @@ export interface Api {
   setSpeed(id: string, speed: number): Promise<SimulationOut>;
   step(id: string, events: number): Promise<SimulationOut>;
   analytics(id: string): Promise<AnalyticsOut>;
+  /** Causes an event in the market: news, a hidden shock, a forced order, a volatile spell. */
+  causeEvent(id: string, event: EventIn): Promise<EventOut>;
 
   markets(simulationId: string): Promise<MarketOut[]>;
   market(simulationId: string, symbol: string): Promise<MarketDetailOut>;
@@ -106,6 +110,8 @@ export interface Api {
   myOrders(simulationId: string, symbol: string): Promise<OpenOrderOut[]>;
   submitOrder(simulationId: string, symbol: string, order: OrderIn): Promise<OrderOut>;
   cancelOrder(simulationId: string, symbol: string, orderId: number): Promise<CancelOut>;
+  /** Closes the API user's position with a market order. */
+  flatten(simulationId: string, symbol: string): Promise<OrderOut>;
 
   agents(simulationId: string): Promise<AgentOut[]>;
   agent(simulationId: string, agentId: number): Promise<AgentDetailOut>;
@@ -119,6 +125,8 @@ export interface Api {
   deleteExperiment(id: string): Promise<void>;
   compare(a: string, pointA: number, b: string, pointB: number): Promise<ComparisonResultOut>;
 
+  /** What was done to a simulation from outside, from which its run can be reproduced. */
+  inputsUrl(id: string): string;
   /** Download links (CSV), for plain anchors. */
   runsCsvUrl(id: string): string;
   summaryCsvUrl(id: string): string;
@@ -167,6 +175,7 @@ export function createApi(baseUrl: string): Api {
     setSpeed: (id, speed) => post(`/api/simulations/${id}/speed`, { speed }),
     step: (id, events) => post(`/api/simulations/${id}/step`, { events }),
     analytics: (id) => get(`/api/simulations/${id}/analytics`),
+    causeEvent: (id, event) => post(`/api/simulations/${id}/events`, event),
 
     markets: (simulationId) => get("/api/markets", sim(simulationId)),
     market: (simulationId, symbol) => get(symbolPath(symbol), sim(simulationId)),
@@ -187,6 +196,8 @@ export function createApi(baseUrl: string): Api {
       post(`${symbolPath(symbol)}/orders`, order, sim(simulationId)),
     cancelOrder: (simulationId, symbol, orderId) =>
       del(`${symbolPath(symbol)}/orders/${orderId}`, sim(simulationId)),
+    flatten: (simulationId, symbol) =>
+      post(`${symbolPath(symbol)}/flatten`, undefined, sim(simulationId)),
 
     agents: (simulationId) => get("/api/agents", sim(simulationId)),
     agent: (simulationId, agentId) => get(`/api/agents/${agentId}`, sim(simulationId)),
@@ -201,6 +212,7 @@ export function createApi(baseUrl: string): Api {
     compare: (a, pointA, b, pointB) =>
       get("/api/experiments/compare", compareQuery(a, pointA, b, pointB)),
 
+    inputsUrl: (id) => url(`/api/simulations/${id}/inputs`),
     runsCsvUrl: (id) => url(`/api/experiments/${id}/runs.csv`),
     summaryCsvUrl: (id) => url(`/api/experiments/${id}/summary.csv`),
     compareCsvUrl: (a, pointA, b, pointB) =>

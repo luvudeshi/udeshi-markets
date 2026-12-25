@@ -70,3 +70,26 @@ export function countPlaced(starts: readonly number[], interval: number, times: 
   for (const time of times) if (slotOf(starts, interval, time) !== null) count += 1;
   return count;
 }
+
+/** Most rows of labels: more would cover the candles. */
+const LABEL_ROWS = 3;
+
+/**
+ * Where labels go along the top edge: each beside its own ``x`` and inside the chart, in the
+ * first row that has room for it. ``boxes`` are in order of time. Null for one that is out of
+ * view.
+ */
+export function stackLabels(
+  boxes: readonly { x: number; width: number }[],
+  chartWidth: number,
+): ({ left: number; width: number; row: number } | null)[] {
+  const ends: number[] = [];
+  return boxes.map(({ x, width }) => {
+    if (x < 0 || x > chartWidth) return null;
+    const left = Math.max(0, Math.min(x, chartWidth - width));
+    const free = ends.findIndex((end) => end <= left);
+    const row = free === -1 ? Math.min(ends.length, LABEL_ROWS - 1) : free;
+    ends[row] = left + width + 2;
+    return { left, width, row };
+  });
+}

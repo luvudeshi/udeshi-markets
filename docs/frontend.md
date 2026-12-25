@@ -19,7 +19,7 @@ allows `http://localhost:3000` and `http://127.0.0.1:3000`).
 
 | Route | Contents |
 | --- | --- |
-| `/` | The terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
+| `/` | The terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. From 1280 px it also has the way to [move the market](#moving-the-market), and from 1440 px to the [commands](#commands-and-shortcuts). |
 | `/experiments` | The experiment dashboard: create experiments (with sweeps), follow their progress, inspect each metric's distribution per sweep point, and compare two points with Welch's t-test. |
 
 ![The terminal](images/terminal.png)
@@ -53,15 +53,64 @@ zooms the page into smaller ones): the `touch:` variant in `globals.css`.
 | --- | --- | --- |
 | Top bar | `components/controls/` | One main button (start, pause, resume or reset, whichever the state calls for), step, simulated clock, state, and speed, with the run's progress along the bar's lower edge. The menu holds the simulation picker, reset, stop and delete. The configuration dialog has run settings, agent counts, market environment and the ACME/NOVA pair. A finished run is announced under the bar, with its trades and best result. With no simulation on the server, an overlay offers a quick start. |
 | Markets | `components/overview/` | Last price, change from the reference price, volume and volatility per hour for every symbol (selecting one points the other panels at it), the selected market's quote and session, and the totals of agents, trades and volume. |
-| Chart | `components/chart/` | Candles at 1 s to 5 m (5 s by default; only intervals the backend can aggregate to), the last one still forming, a volume pane, every recent trade as a dot at its exact time and price (at 1 s and 5 s), news markers, and the hidden fundamental value as a dashed line. All times are simulated. |
+| Chart | `components/chart/` | Candles at 1 s to 5 m (5 s by default; only intervals the backend can aggregate to), the last one still forming, a volume pane, every recent trade as a dot at its exact time and price (at 1 s and 5 s), news markers, a labelled line for everything a visitor did (and a tint over a volatile spell), and the hidden fundamental value as a dashed line. All times are simulated. |
 | Order book | `components/book/` | Best bid, ask, mid and spread; the ladder (price, quantity, orders, cumulative quantity) with depth bars; a depth chart. |
 | Trade tape | `components/tape/` | The latest executions across all markets (or the selected one): time, asset, price, quantity, buyer and seller, coloured by aggressor. |
 | Order entry | `components/ticket/` | Limit and market orders as the API user (participant 1,000,000): the exchange's answer with every fill, and the user's resting orders with cancel buttons. |
-| News | `components/news/` | Published news, newest first, with sentiment and log impact. |
+| News | `components/news/` | Two tabs. *Headlines*: published news, newest first, with sentiment and change; a visitor's is marked. *Move the market*: the form that causes an event, and what the market did after each. |
+| Commands | `components/commands/`, `lib/commands/` | The keyboard shortcuts, the palette (Cmd or Ctrl K) and the shortcut sheet (?). |
 | Leaderboard | `components/leaderboard/` | Every participant's P&L, return, inventory, trades and Sharpe ratio, sortable and filterable by strategy; a row opens the participant's detail (positions, open and recent orders, activity, strategy measures). |
 | Experiments | `components/experiments/` | The form (with a sweep editor), the list with progress, the selected experiment's distribution chart (per sweep point: p05–p95 box, min–max whiskers, median, mean with its 95% interval, and every run as a dot), its points and summary tables, and a Welch comparison of any two points, with CSV downloads. |
 
 ![The experiment dashboard](images/experiments.png)
+
+### Moving the market
+
+A visitor can publish a headline, change a market's hidden value without telling anyone, force a
+big order through, or start a volatile spell (the API's [events](api.md#events)). The form sits
+in the news panel, so the chart stays in view on every layout. `moveMarket(kind?)`
+(`components/news/news-view.ts`) brings it to the front from anywhere.
+
+* **What to watch for.** One line under the form, with figures from
+  [simulation-engine.md](simulation-engine.md#external-inputs-and-replay). It fits the market on
+  screen: a change to a pair's follower fades, and without fundamental traders nobody acts on
+  news (`watchFor` in `components/news/events.ts`).
+* **At once.** The event comes back over the stream, to every viewer: a toast, a labelled line on
+  the chart at its exact time, a card, and for news a headline marked *Visitor*. All of them
+  have one source, so none can be missing.
+* **Then, what the market did.** The card fills in with the price 1 s to 2 min of simulated time
+  later, as the backend measured it, and a second toast says where the price was after a minute.
+  For a volatile spell it compares trades and price range with the time just before it. These
+  are the market's own moves: a run without the event would have moved too.
+* **Replay.** The card list ends with the command that runs the simulation again from its input
+  log and compares the digests.
+
+### Commands and shortcuts
+
+`buildCommands` (`src/lib/commands/registry.ts`) is the one list of what can be done: title, key,
+why it cannot be done now, and what it runs. The key handler, the palette and the sheet all work
+from it. Keys are named once, in `src/lib/commands/keys.ts`, which the tooltips read too
+(`withKey("Pause", "toggle")`, `<KeyOf shortcut="move" />`). A unit test fails if a key has no
+command or two.
+
+| Keys | |
+| --- | --- |
+| Space · `.` · `+` `-` | Start, pause or resume · one step · speed |
+| `1`–`9` · `[` `]` | Market · finer or wider candles |
+| `B` `S` · `X` `F` | Ticket to buy or sell · cancel all orders, close the position (each pressed twice) |
+| `N` · `M` | Publish a headline · move the market |
+| `O` `T` `A` `H` | Go to the book, tape, agents or headlines |
+| Shift `N` · `L` · Cmd/Ctrl `K` · `?` | New market · copy link · palette · all shortcuts |
+
+* Keys do nothing while something is being typed, or while a dialog or the menu is open.
+* No single key trades. The two that do ask for a second press within three seconds.
+* Space keeps its meaning on a control reached with the keyboard. On one last clicked with the
+  mouse it starts and pauses, as in a video player.
+* A key for something that cannot be done says why in a toast, and the palette says so beside it.
+* A command whose work belongs to another part of the page (`focusTicket`, `cancelAll`,
+  `flatten`, `newMarket`, `share`) has a default in `components/commands/actions.ts`. That part
+  takes it over while mounted with `useEffect(() => provideCommands({ focusTicket }), [focusTicket])`.
+* To add a command, add its key to `KEYS` and an entry to `buildCommands`.
 
 ## Data flow
 
@@ -105,6 +154,8 @@ flowchart LR
     resynchronised a client that fell behind.
   * `book` replaces the book. `simulation`, `market` and `agents` hold changed fields only and
     are merged.
+  * An `event` is appended, or takes the place of the one with its `id` when it comes again with
+    a new reaction.
   * `trades` and `news` are appended, keeping the most recent 200 trades per symbol and 200
     news items.
   * `bars` are placed among those held for that symbol and interval (`candles.ts`, below).
@@ -166,6 +217,7 @@ derived number, the backend provides it:
 | Candles at 5 s, 1 m, …, and the one still forming | `bars` messages at the chart's interval, and `GET /api/markets/{symbol}/history?interval_seconds=`: both aggregate on the server |
 | Volatility per hour | `GET /api/simulations/{id}/analytics` |
 | Buyer and seller on the tape | `buyer` / `seller` on every trade, the API's observer tape |
+| What the market did after an event | `price_before`, `reactions` and `activity` of the event (`event` messages, `GET /api/simulations/{id}/events`) |
 | A news item's effect | `change_percent` on every news item ((e^impact − 1) × 100, next to the log `impact`) |
 | P&L, return, inventory, Sharpe | the `agents` message (`AgentOut`) |
 | Experiment means, intervals, quantiles, t-tests | `GET /api/experiments/{id}` and `/compare` |
@@ -215,8 +267,8 @@ size is what is left to cut.
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, formatting, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
-| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
+| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, formatting, the shared interface pieces (roving focus, flashes, toasts, panel switching), the command list, its keys and its search, and what the event form sends and says. |
+| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `events.spec.ts` causes every kind of event and checks the measured reactions against the API. `commands.spec.ts` works the terminal by keyboard. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
 | Static | ESLint (Next's core-web-vitals and TypeScript rules, no warnings), `tsc --strict` with `noUncheckedIndexedAccess`, Prettier | |
 
 Playwright's configuration (`frontend/playwright.config.ts`) starts the API with `uv run` from

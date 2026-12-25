@@ -4,10 +4,12 @@ import dynamic from "next/dynamic";
 import { Activity, type ReactNode } from "react";
 
 import { OrderBook } from "@/components/book/OrderBook";
+import { Commands } from "@/components/commands/Commands";
 import { useControls } from "@/components/controls/controls-store";
 import { NoSimulation } from "@/components/controls/NoSimulation";
 import { SimulationControls } from "@/components/controls/SimulationControls";
 import { Leaderboard } from "@/components/leaderboard/Leaderboard";
+import { EventAnnouncer } from "@/components/news/EventAnnouncer";
 import { NewsFeed } from "@/components/news/NewsFeed";
 import { MarketOverview } from "@/components/overview/MarketOverview";
 import { ExecutionPanel } from "@/components/shell/ExecutionPanel";
@@ -66,6 +68,8 @@ export default function TerminalPage() {
       <SessionBanner />
       <TerminalStream />
       <LiveTitle />
+      <EventAnnouncer />
+      <Commands />
       <main
         id="panels"
         className="relative min-h-0 flex-1 gap-px overflow-y-auto overscroll-contain max-md:flex max-md:flex-col md:grid md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[auto_minmax(280px,1.2fr)_auto_minmax(200px,1fr)] lg:grid-cols-[272px_minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)_minmax(0,38%)] lg:overflow-hidden 2xl:grid-cols-[288px_minmax(0,1fr)_372px] min-[110rem]:grid-cols-[312px_minmax(0,1fr)_352px_400px]"

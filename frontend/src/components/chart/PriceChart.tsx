@@ -17,6 +17,7 @@ import {
 } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { eventLabel } from "@/components/news/events";
 import { Panel } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/controls";
 import { useFlash } from "@/components/ui/useFlash";
@@ -35,11 +36,13 @@ import { usePoll } from "@/lib/hooks";
 import { candleKey } from "@/lib/stream/candles";
 import { chartInterval, intervalLabel, intervalOptions } from "@/lib/stream/intervals";
 import { useSelectedMarket, useTerminal } from "@/lib/stream/store";
+import { withKey } from "@/lib/commands/keys";
 import type { BarOut, NewsOut } from "@/lib/types";
 
 import { BarDrawing } from "./drawing";
+import { EventMarks, type EventMark } from "./EventMarks";
 import { barStartOf, countPlaced, withStreamedNews } from "./placement";
-import { chartOptions, PALETTE } from "./theme";
+import { chartOptions, PALETTE, SCALE_MARGINS } from "./theme";
 import { TradePrints } from "./TradePrints";
 import { useHistory } from "./useHistory";
 
@@ -63,6 +66,7 @@ interface ChartParts {
   candles: ISeriesApi<"Candlestick">;
   volume: ISeriesApi<"Histogram">;
   prints: TradePrints;
+  events: EventMarks;
   bars: BarDrawing;
   markers: ISeriesMarkersPluginApi<Time>;
   fundamental: IPriceLine | null;
@@ -107,6 +111,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
   const snapshots = useTerminal((state) => state.snapshots);
   const run = useTerminal((state) => state.run);
   const streamedNews = useTerminal((state) => state.news);
+  const events = useTerminal((state) => state.events);
   const barInterval = useTerminal((state) => state.barInterval);
   const chosenInterval = useTerminal((state) => state.chosenInterval);
   const selected = useSelectedMarket();
@@ -150,12 +155,26 @@ export function PriceChart({ className = "" }: { className?: string }) {
     if (interval === null) return [];
     const placed: PlacedNews[] = [];
     for (const item of allNews) {
-      if (item.symbol !== symbol) continue;
+      // A visitor's has its own, labelled mark (below).
+      if (item.symbol !== symbol || item.source === "visitor") continue;
       const time = barStartOf(starts, interval, item.time_seconds);
       if (time !== null) placed.push({ time, item });
     }
     return placed;
   }, [allNews, symbol, starts, interval]);
+
+  const placedEvents = useMemo<(EventMark & { description: string })[]>(
+    () =>
+      events
+        .filter((event) => event.symbol === null || event.symbol === symbol)
+        .map((event) => ({
+          time: event.time_seconds,
+          until: event.seconds === null ? null : event.time_seconds + event.seconds,
+          label: eventLabel(event),
+          description: event.description,
+        })),
+    [events, symbol],
+  );
 
   const trades = interval !== null && interval > MAX_PRINT_INTERVAL ? undefined : market?.trades;
   const placedTrades = useMemo(
@@ -200,12 +219,23 @@ export function PriceChart({ className = "" }: { className?: string }) {
     volumePane?.setStretchFactor(1);
     const prints = new TradePrints();
     candles.attachPrimitive(prints);
+    const events = new EventMarks();
+    candles.attachPrimitive(events);
     const markers = createSeriesMarkers(candles, []);
     const onMove = (param: MouseEventParams<Time>) =>
       setHovered(typeof param.time === "number" ? param.time : null);
     chart.subscribeCrosshairMove(onMove);
     const drawing = new BarDrawing();
-    parts.current = { chart, candles, volume, prints, bars: drawing, markers, fundamental: null };
+    parts.current = {
+      chart,
+      candles,
+      volume,
+      prints,
+      events,
+      bars: drawing,
+      markers,
+      fundamental: null,
+    };
     framed.current = null;
     return () => {
       chart.unsubscribeCrosshairMove(onMove);
@@ -269,6 +299,17 @@ export function PriceChart({ className = "" }: { className?: string }) {
     parts.current?.prints.setData(trades ?? [], starts, interval ?? 1);
   }, [trades, starts, interval]);
 
+  useEffect(() => {
+    parts.current?.events.setData(placedEvents, starts, interval ?? 1);
+  }, [placedEvents, starts, interval]);
+
+  // Their labels get room above the candles.
+  const labelled = placedEvents.length > 0;
+  useEffect(() => {
+    const top = labelled ? 0.2 : SCALE_MARGINS.top;
+    parts.current?.candles.priceScale().applyOptions({ scaleMargins: { ...SCALE_MARGINS, top } });
+  }, [labelled]);
+
   // ---- Legend: the bar under the crosshair, else the newest ------------------------------
   const legendBar =
     (hovered === null ? undefined : bars.find((bar) => bar.start_seconds === hovered)) ??
@@ -277,6 +318,13 @@ export function PriceChart({ className = "" }: { className?: string }) {
     legendBar === undefined
       ? []
       : placedNews.filter((placed) => placed.time === legendBar.start_seconds);
+  const legendEvents =
+    legendBar === undefined || interval === null
+      ? []
+      : placedEvents.filter(
+          ({ time }) =>
+            time >= legendBar.start_seconds && time < legendBar.start_seconds + interval,
+        );
   const decimals = tickSize === null ? 2 : decimalsOf(tickSize);
   // The title names what is drawn, so candles never stand under another symbol's name.
   const summary = (market ?? selected)?.market;
@@ -313,13 +361,15 @@ export function PriceChart({ className = "" }: { className?: string }) {
       }
       actions={
         selectedInterval !== null && (
-          <Segmented
-            options={options}
-            value={selectedInterval}
-            onChange={useTerminal.getState().chooseInterval}
-            label="Chart interval"
-            format={intervalLabel}
-          />
+          <div title={`Candle length: ${withKey("finer", "finer")}, ${withKey("wider", "wider")}`}>
+            <Segmented
+              options={options}
+              value={selectedInterval}
+              onChange={useTerminal.getState().chooseInterval}
+              label="Chart interval"
+              format={intervalLabel}
+            />
+          </div>
         )
       }
       bodyClassName="flex flex-col overflow-hidden"
@@ -331,6 +381,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
         data-interval={interval ?? ""}
         data-bars={bars.length}
         data-news={placedNews.length}
+        data-events={placedEvents.length}
         data-prints={placedTrades}
       >
         <div
@@ -363,6 +414,16 @@ export function PriceChart({ className = "" }: { className?: string }) {
               title={item.headline}
             >
               {item.headline}
+            </span>
+          ))}
+          {legendEvents.map(({ time, description }, index) => (
+            <span
+              key={`${time}-${index}`}
+              className="truncate text-accent"
+              title={description}
+              data-testid="legend-event"
+            >
+              {description}
             </span>
           ))}
           {historyError !== null && (

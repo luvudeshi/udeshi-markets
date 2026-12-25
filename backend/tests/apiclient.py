@@ -55,10 +55,12 @@ def wait_until(
     client: TestClient, simulation_id: str, condition: Callable[[dict[str, Any]], bool]
 ) -> dict[str, Any]:
     deadline = time.monotonic() + 20
-    while not condition(state := get(client, f"/api/simulations/{simulation_id}")):
+    while True:
+        state: dict[str, Any] = get(client, f"/api/simulations/{simulation_id}")
+        if condition(state):
+            return state
         assert time.monotonic() < deadline, state
         time.sleep(0.005)
-    return state
 
 
 def error_code(response: Any) -> str:

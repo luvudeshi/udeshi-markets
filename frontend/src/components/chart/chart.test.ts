@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BarOut } from "@/lib/types";
 
 import { BarDrawing, firstChange } from "./drawing";
-import { barStartOf, countPlaced, slotOf, withStreamedNews } from "./placement";
+import { barStartOf, countPlaced, slotOf, stackLabels, withStreamedNews } from "./placement";
 
 describe("placement", () => {
   const starts = [10, 15, 20, 25]; // 5-second bars; the last one is still open-ended.
@@ -125,5 +125,31 @@ describe("BarDrawing", () => {
     expect(taken()).toEqual(["candles set 6", "volume set 6", "scroll -2"]);
     drawing.draw(target, "ACME|5", [bar(-15), bar(-10), bar(-5), ...drawn, bar(15)]);
     expect(taken()).toEqual(["candles set 7", "volume set 7"]); // Older ones only.
+  });
+});
+
+describe("stackLabels", () => {
+  const box = (x: number) => ({ x, width: 60 });
+
+  it("puts a label in the first row with room for it", () => {
+    const placed = stackLabels([box(10), box(40), box(100), box(101)], 400);
+    expect(placed.map((label) => label?.row)).toEqual([0, 1, 0, 2]);
+    expect(placed.map((label) => label?.left)).toEqual([10, 40, 100, 101]);
+  });
+
+  it("keeps labels inside the chart, and drops those out of view", () => {
+    expect(stackLabels([box(-5), box(390), box(401)], 400)).toEqual([
+      null,
+      { left: 340, width: 60, row: 0 },
+      null,
+    ]);
+  });
+
+  it("uses three rows at most", () => {
+    const rows = stackLabels(
+      Array.from({ length: 6 }, (_, index) => box(index)),
+      400,
+    );
+    expect(Math.max(...rows.map((label) => label?.row ?? 0))).toBe(2);
   });
 });

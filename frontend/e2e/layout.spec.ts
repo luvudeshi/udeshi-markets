@@ -536,6 +536,21 @@ test("the pages pass axe's WCAG A and AA rules", async ({ page, request }) => {
   expect(await violations(page)).toEqual([]);
   await page.getByRole("tab", { name: "Order entry" }).click();
   expect(await violations(page)).toEqual([]);
+  await page.getByRole("tab", { name: "Move the market" }).click();
+  await page.getByTestId("event-submit").click();
+  await expect(page.getByTestId("event-card")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await violations(page)).toEqual([]);
+  for (const [key, id] of [
+    ["ControlOrMeta+k", "command-palette"],
+    ["?", "shortcut-sheet"],
+  ] as const) {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(key);
+    await expect(page.getByTestId(id)).toBeVisible();
+    expect(await violations(page), id).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
   await page.goto("/experiments");
   await expect(page.getByTestId("experiment-form")).toBeVisible();
   expect(await violations(page)).toEqual([]);

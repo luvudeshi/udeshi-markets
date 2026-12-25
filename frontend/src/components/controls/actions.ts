@@ -5,6 +5,9 @@ import type { SimulationState } from "@/lib/types";
 /** Events processed by one Step while paused. */
 export const STEP_EVENTS = 1_000;
 
+/** The speeds offered, in simulated seconds per second. */
+export const SPEEDS: readonly number[] = [0.5, 1, 5, 10, 50, 100];
+
 export type Action = Lifecycle | "step";
 
 /** Runs one request at a time, reporting its failure. */
@@ -21,7 +24,7 @@ export const MAIN_ACTION: Record<SimulationState, { action: Action; label: strin
   failed: { action: "reset", label: "Reset" },
 };
 
-export const ACTION_TITLES: Partial<Record<Action, string>> = {
+export const ACTION_TITLES = {
   step: `Process the next ${STEP_EVENTS.toLocaleString("en-US")} events`,
   reset: "Rebuild it from its seed, back to time zero",
   stop: "End the run here",

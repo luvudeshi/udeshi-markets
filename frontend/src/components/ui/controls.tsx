@@ -9,12 +9,14 @@ import type {
 
 import { useRoving } from "./roving";
 
-type Tone = "default" | "primary" | "bid" | "ask" | "ghost";
+type Tone = "default" | "primary" | "accent" | "bid" | "ask" | "ghost";
 
-/** "primary" is solid, and meant for the one action a view is about. */
+/** "primary" is solid, and meant for the one action a view is about; "accent" invites without
+ * claiming to be that. */
 const TONES: Record<Tone, string> = {
   default: "border-line-strong bg-raised text-text hover:bg-hover",
   primary: "border-accent bg-accent text-bg hover:border-accent/85 hover:bg-accent/85",
+  accent: "border-accent/60 bg-raised text-accent hover:bg-accent-soft",
   bid: "border-bid/60 bg-bid-soft text-bid hover:bg-bid/25",
   ask: "border-ask/60 bg-ask-soft text-ask hover:bg-ask/25",
   ghost: "border-transparent bg-transparent text-muted hover:bg-hover hover:text-text",

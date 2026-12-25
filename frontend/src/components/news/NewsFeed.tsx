@@ -2,12 +2,22 @@
 
 import { useState } from "react";
 
+import { KeyOf } from "@/components/commands/Keys";
+import { Tabs } from "@/components/ui/controls";
 import { Empty, Panel } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { useArrival } from "@/components/ui/useFlash";
 import { fmtPercent, fmtSigned, fmtSimTime } from "@/lib/format";
 import { useTerminal } from "@/lib/stream/store";
 import type { NewsOut } from "@/lib/types";
+
+import { MoveMarket } from "./MoveMarket";
+import { moveMarket, useNewsView, type NewsTab } from "./news-view";
+
+const TABS: readonly { id: NewsTab; label: string }[] = [
+  { id: "headlines", label: "Headlines" },
+  { id: "move", label: "Move the market" },
+];
 
 const SENTIMENT: Record<NewsOut["sentiment"], { mark: string; className: string; label: string }> =
   {
@@ -26,51 +36,94 @@ function useNewestAtSnapshot(): number {
   return seen.newest;
 }
 
-/**
- * Published news, newest first, with the change each item made to the instrument's fundamental
- * value, as the backend reports it (unannounced shocks never appear here).
- */
-export function NewsFeed({ className = "" }: { className?: string }) {
-  const news = useTerminal((state) => state.news);
-  const loading = useTerminal((state) => state.symbols.length === 0);
-  const selected = useTerminal((state) => state.selectedSymbol);
-  const known = useNewestAtSnapshot();
-  const items = [...news].reverse();
+/** A key for each item. A visitor can publish the same headline twice while the clock stands. */
+function keyed(news: readonly NewsOut[]): { key: string; item: NewsOut }[] {
+  const seen = new Map<string, number>();
+  return news.map((item) => {
+    const name = `${item.time_seconds}-${item.symbol}-${item.headline}`;
+    const count = seen.get(name) ?? 0;
+    seen.set(name, count + 1);
+    return { key: `${name}-${count}`, item };
+  });
+}
 
+/** The news panel: the headlines, and beside them the form that makes some. */
+export function NewsFeed({ className = "" }: { className?: string }) {
+  const tab = useNewsView((state) => state.tab);
+  const count = useTerminal((state) => state.news.length);
   return (
     <Panel
-      title="News"
+      title={
+        <Tabs
+          tabs={TABS}
+          value={tab}
+          onChange={useNewsView.getState().show}
+          label="News"
+          controls="news-panel"
+        />
+      }
       className={className}
-      headerClassName="max-md:hidden"
       testId="news"
-      scrollLabel="Published news"
+      scrollLabel={tab === "headlines" ? "Published news" : undefined}
       actions={
-        news.length > 0 ? (
+        tab === "move" ? (
+          <KeyOf shortcut="move" />
+        ) : count > 0 ? (
           <span className="num text-2xs text-muted" data-testid="news-count">
-            {news.length}
+            {count}
           </span>
         ) : undefined
       }
     >
-      {items.length === 0 ? (
-        loading ? (
-          <SkeletonRows rows={4} columns={["70%"]} height="h-11" />
-        ) : (
-          <Empty>No news published yet</Empty>
-        )
-      ) : (
-        <ol aria-label="News">
-          {items.map((item) => (
-            <Item
-              key={`${item.time_seconds}-${item.symbol}-${item.headline}`}
-              item={item}
-              emphasised={item.symbol === selected}
-              arrived={item.time_seconds > known}
-            />
-          ))}
-        </ol>
-      )}
+      {/* Positioned, so that text for screen readers only scrolls (and is cut off) with it. */}
+      <div id="news-panel" className="relative h-full">
+        {tab === "move" ? <MoveMarket /> : <Headlines />}
+      </div>
     </Panel>
+  );
+}
+
+/**
+ * Published news, newest first, with the change each item made to the instrument's fundamental
+ * value, as the backend reports it (unannounced shocks never appear here).
+ */
+function Headlines() {
+  const news = useTerminal((state) => state.news);
+  const loading = useTerminal((state) => state.symbols.length === 0);
+  const selected = useTerminal((state) => state.selectedSymbol);
+  const known = useNewestAtSnapshot();
+  if (news.length === 0) {
+    return loading ? (
+      <SkeletonRows rows={4} columns={["70%"]} height="h-11" />
+    ) : (
+      <Empty>
+        <span>
+          No news yet.{" "}
+          <button
+            type="button"
+            onClick={() => moveMarket("news")}
+            className="text-accent underline-offset-2 hover:underline touch:min-h-11"
+          >
+            Publish a headline
+          </button>{" "}
+          and watch the price.
+        </span>
+      </Empty>
+    );
+  }
+  return (
+    <ol aria-label="News">
+      {keyed(news)
+        .reverse()
+        .map(({ key, item }) => (
+          <Item
+            key={key}
+            item={item}
+            emphasised={item.symbol === selected}
+            arrived={item.time_seconds > known}
+          />
+        ))}
+    </ol>
   );
 }
 
@@ -102,6 +155,11 @@ function Item({
         <span className={sentiment.className} title={sentiment.label} aria-label={sentiment.label}>
           {sentiment.mark}
         </span>
+        {item.source === "visitor" && (
+          <span className="text-accent" title="Published by a visitor, not by the market">
+            Visitor
+          </span>
+        )}
         <span
           className={`num ml-auto ${sentiment.className}`}
           title={`Change in the fundamental value (log impact ${fmtSigned(item.impact, 4)})`}

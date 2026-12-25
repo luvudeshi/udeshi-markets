@@ -187,7 +187,12 @@ export function reduce(state: StreamState, message: StreamMessage): StreamState 
     }
     case "event": {
       const { type, ...event } = message;
-      return { ...state, events: tail([...state.events, event], EVENTS_KEPT) };
+      // One held already comes again when its reactions have been measured.
+      const held = state.events.some((other) => other.id === event.id);
+      const events = held
+        ? state.events.map((other) => (other.id === event.id ? event : other))
+        : tail([...state.events, event], EVENTS_KEPT);
+      return { ...state, events };
     }
     case "agents": {
       const changes = new Map(message.agents.map((agent) => [agent.id, agent]));

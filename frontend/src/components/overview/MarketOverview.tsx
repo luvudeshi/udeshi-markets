@@ -8,6 +8,7 @@ import { useRoving } from "@/components/ui/roving";
 import { useFlash } from "@/components/ui/useFlash";
 import { ApiError } from "@/lib/api";
 import { useApi } from "@/lib/api-context";
+import { symbolKey } from "@/lib/commands/keys";
 import {
   DASH,
   decimalsOf,
@@ -118,7 +119,7 @@ export function MarketOverview({ className = "" }: { className?: string }) {
               </tr>
             </thead>
             <tbody {...roving.group}>
-              {symbols.map((symbol) => {
+              {symbols.map((symbol, index) => {
                 const market = markets[symbol]?.market;
                 if (market === undefined) return null;
                 return (
@@ -128,6 +129,7 @@ export function MarketOverview({ className = "" }: { className?: string }) {
                     selected={symbol === selected}
                     sigma={volatility.get(symbol)}
                     onSelect={() => selectSymbol(symbol)}
+                    shortcut={symbolKey(index)}
                     focus={roving.item(symbol)}
                   />
                 );
@@ -175,12 +177,15 @@ function MarketRow({
   selected,
   sigma,
   onSelect,
+  shortcut,
   focus,
 }: {
   market: MarketOut;
   selected: boolean;
   sigma: number | null | undefined;
   onSelect: () => void;
+  /** The key that does the same. */
+  shortcut: string | undefined;
   focus: ReturnType<ReturnType<typeof useRoving<string>>["item"]>;
 }) {
   const last = useFlash<HTMLTableCellElement>(market.last_price);
@@ -189,6 +194,7 @@ function MarketRow({
       data-testid="market-row"
       data-symbol={market.symbol}
       aria-selected={selected}
+      title={shortcut && `Show ${market.symbol} (${shortcut})`}
       {...focus}
       onClick={onSelect}
       onKeyDown={(event) => {
