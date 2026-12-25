@@ -1,11 +1,15 @@
 """Tests for the deterministic, platform-independent random number generator."""
 
+import copy
 import math
 import statistics
 
 import pytest
+import reference_rng as reference
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
-from udeshi_markets.simulation import DeterministicRng, deterministic_log
+from udeshi_markets.simulation import DeterministicRng, deterministic_exp, deterministic_log
 
 
 def test_deterministic_log_matches_math_log_to_a_few_ulps() -> None:
@@ -113,3 +117,46 @@ def test_argument_validation() -> None:
         rng.normal(0.0, -1.0)
     with pytest.raises(ValueError, match="empty sequence"):
         rng.choice([])
+
+
+# ---- The engine's arithmetic against the pure-Python reference, bit for bit --------------------
+@settings(max_examples=2_000, deadline=None)
+@given(x=st.floats(min_value=0.0, exclude_min=True, allow_infinity=False))
+def test_log_equals_the_reference(x: float) -> None:
+    assert deterministic_log(x).hex() == reference.deterministic_log(x).hex()
+
+
+@settings(max_examples=2_000, deadline=None)
+@given(x=st.floats(-750.0, 709.7) | st.floats(-1.0, 1.0))
+def test_exp_equals_the_reference(x: float) -> None:
+    assert deterministic_exp(x).hex() == reference.deterministic_exp(x).hex()
+
+
+def test_exp_rejects_what_the_reference_rejects() -> None:
+    for exp in (deterministic_exp, reference.deterministic_exp):
+        with pytest.raises(ValueError, match="NaN"):
+            exp(math.nan)
+        with pytest.raises(OverflowError, match="overflows"):
+            exp(710.0)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 42, 2**63, 2**64 - 1])
+def test_streams_equal_the_reference(seed: int) -> None:
+    ours, expected = DeterministicRng(seed), reference.ReferenceRng(seed)
+    for k in range(3_000):
+        rate = 10.0 ** (k % 25 - 18)  # Agents draw with rates per nanosecond.
+        assert ours.next_u64() == expected.next_u64()
+        assert ours.random() == expected.random()
+        assert ours.uniform(-3.0, 0.7) == expected.uniform(-3.0, 0.7)
+        assert ours.bernoulli(0.37) == expected.bernoulli(0.37)
+        assert ours.exponential(rate) == expected.exponential(rate)
+        assert ours.normal() == expected.normal()
+        assert ours.normal(5.0, 0.3) == expected.normal(5.0, 0.3)
+
+
+def test_a_copy_continues_from_the_same_point() -> None:
+    rng = DeterministicRng(3)
+    rng.next_u64()
+    twin = copy.copy(rng)
+    assert type(twin) is DeterministicRng
+    assert [twin.next_u64() for _ in range(5)] == [rng.next_u64() for _ in range(5)]

@@ -24,7 +24,8 @@ udeshi_add_test_executable(udeshi_engine_tests
   test_matching_engine.cpp
   test_exchange.cpp
   test_engine_contract.cpp
-  test_properties.cpp)
+  test_properties.cpp
+  test_random.cpp)
 
 # Replaces the global operator new/delete, so it must not share a binary with the main suite:
 # there the replacement would hide ASan's new/delete mismatch checks from every test.
