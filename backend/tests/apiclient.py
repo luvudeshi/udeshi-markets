@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -47,6 +49,16 @@ def get(client: TestClient, path: str, **params: Any) -> Any:
     response = client.get(path, params=params)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def wait_until(
+    client: TestClient, simulation_id: str, condition: Callable[[dict[str, Any]], bool]
+) -> dict[str, Any]:
+    deadline = time.monotonic() + 20
+    while not condition(state := get(client, f"/api/simulations/{simulation_id}")):
+        assert time.monotonic() < deadline, state
+        time.sleep(0.005)
+    return state
 
 
 def error_code(response: Any) -> str:

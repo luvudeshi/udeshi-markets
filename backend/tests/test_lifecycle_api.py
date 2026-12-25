@@ -4,13 +4,12 @@ stream limits, through the API."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from typing import Any
 
 import pytest
-from apiclient import FROZEN, ONE_MARKET, action, create, error_code, get, manager
+from apiclient import FROZEN, ONE_MARKET, action, create, error_code, get, manager, wait_until
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from wsclient import receive_json, receive_snapshot, receive_until
@@ -31,16 +30,6 @@ HEAVY: dict[str, Any] = {  # A burst of events: a long step takes seconds.
 def simulation(client: TestClient, simulation_id: str) -> dict[str, Any]:
     payload: dict[str, Any] = get(client, f"/api/simulations/{simulation_id}")
     return payload
-
-
-def wait_until(
-    client: TestClient, simulation_id: str, condition: Callable[[dict[str, Any]], bool]
-) -> dict[str, Any]:
-    deadline = time.monotonic() + 20
-    while not condition(state := simulation(client, simulation_id)):
-        assert time.monotonic() < deadline, state
-        time.sleep(0.005)
-    return state
 
 
 def started(client: TestClient, **body: Any) -> str:

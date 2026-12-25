@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import statistics
 from typing import Any
 
@@ -18,6 +19,7 @@ from apiclient import (
     manager,
     order,
     started_paused,
+    wait_until,
 )
 from fastapi.testclient import TestClient
 from wsclient import receive_snapshot, receive_until
@@ -30,6 +32,7 @@ from udeshi_api.schemas import InputsOut, SimulationCreate
 from udeshi_api.settings import Settings
 from udeshi_markets import Side
 from udeshi_markets.simulation import ENVIRONMENT_ID, SECOND, OrderIntent, Simulation
+from udeshi_markets.simulation import replay as run_again
 
 QUIET = {
     "volatility": 0,
@@ -66,6 +69,15 @@ def test_each_event_does_what_it_says(client: TestClient) -> None:
         "time_seconds": 0.0,
         "symbol": "ACME",
         "description": "ACME beats expectations: ACME's fundamental value moved +3%",
+        "change_percent": 3.0,
+        "side": None,
+        "quantity": None,
+        "filled_quantity": None,
+        "average_price": None,
+        "seconds": None,
+        "price_before": 1.0,
+        "reactions": [],
+        "activity": None,
     }
     shock = cause(client, simulation_id, type="shock", symbol="NOVA", change_percent=-10)
     assert shock["description"] == "Unannounced: NOVA's fundamental value moved -10%"
@@ -83,12 +95,16 @@ def test_each_event_does_what_it_says(client: TestClient) -> None:
     }
     sale = cause(client, simulation_id, type="liquidity", symbol="ACME", side="sell", quantity=40)
     assert sale["description"] == "Forced sale of 40 ACME: 40 filled at 0.9875 on average"
+    fields = ("side", "quantity", "filled_quantity", "average_price")
+    assert [sale[field] for field in fields] == ["sell", 40, 40, 0.9875]
     rest = cause(client, simulation_id, type="liquidity", symbol="ACME", side="sell", quantity=40)
     assert rest["description"] == "Forced sale of 40 ACME: 20 filled at 0.9800 on average"
     none = cause(client, simulation_id, type="liquidity", symbol="ACME", side="buy", quantity=5)
     assert none["description"] == "Forced purchase of 5 ACME: nothing was offered"
+    assert [none[field] for field in fields] == ["buy", 5, 0, None]
     calm = cause(client, simulation_id, type="volatility", seconds=60)
-    assert (calm["id"], calm["symbol"]) == (6, None)
+    assert (calm["id"], calm["symbol"], calm["seconds"]) == (6, None, 60)
+    assert calm["price_before"] is None
     assert calm["description"].startswith("High volatility for 60 s: fundamental values move 3x")
     listed = get(client, f"/api/simulations/{simulation_id}/events")
     assert listed == [news, shock, sale, rest, none, calm]
@@ -133,6 +149,92 @@ def test_events_while_running_reach_the_stream_in_order(client: TestClient) -> N
         assert [e["kind"] for e in receive_snapshot(late)["events"]] == ["news", "volatility"]
     with client.websocket_connect(f"{path}?symbols=NOVA") as late:
         assert [e["kind"] for e in receive_snapshot(late)["events"]] == ["volatility"]
+
+
+def test_the_price_is_read_at_fixed_times_after_an_event(client: TestClient) -> None:
+    """At exactly those times, although a tick of this market is longer than most of them: as
+    in the same run made offline and stopped there. A follower's price, a second event and a
+    pause in between change nothing."""
+    simulation_id = create(client, agents={}, seed=5, speed=400)["id"]
+    path = f"/api/simulations/{simulation_id}"
+    action(client, simulation_id, "start")
+    first = cause(client, simulation_id, **NEWS)
+    action(client, simulation_id, "pause")
+    second = cause(client, simulation_id, type="liquidity", symbol="NOVA", side="buy", quantity=90)
+    action(client, simulation_id, "resume")
+    wait_until(client, simulation_id, lambda s: s["time_seconds"] > second["time_seconds"] + 120.5)
+    action(client, simulation_id, "pause")
+    log = InputsOut.model_validate(get(client, f"{path}/inputs"))
+    twin = replay.offline_session(log.request)
+    inputs = [replay.recorded_input(item, twin.config.symbols) for item in log.inputs]
+    for index, (event, instrument) in enumerate(((first, 0), (second, 1))):
+        listed = get(client, f"{path}/events")[index]
+        reactions = listed.pop("reactions")
+        assert listed == {k: v for k, v in event.items() if k != "reactions"}
+        assert [r["after_seconds"] for r in reactions] == [1, 10, 30, 60, 120]
+        for reaction in reactions:
+            time = inputs[index].time + reaction["after_seconds"] * SECOND
+            past = [item for item in inputs if item.time <= time]
+            simulation = replay.offline_session(log.request).simulation
+            position = past[-1]
+            run_again(simulation, past, events_processed=position.events_processed,
+                      time=position.time)  # fmt: skip
+            simulation.run_until(time)
+            price = round(simulation.mark_float(instrument) * 0.01, 4)
+            assert reaction["price"] == price
+            change = (price / event["price_before"] - 1) * 100
+            assert reaction["change_percent"] == pytest.approx(change, abs=1e-4)
+    assert replay.reproduce(log) == log.digest  # Looking changes nothing.
+
+
+def test_a_volatile_spell_is_compared_with_the_time_before_it(client: TestClient) -> None:
+    simulation_id = started_paused(client, instruments=None, agents={}, seed=3, speed=FROZEN)
+    action(client, simulation_id, "step", events=3_000)
+    spell = cause(client, simulation_id, type="volatility", seconds=20)
+    assert spell["activity"] is None
+    events = f"/api/simulations/{simulation_id}/events"
+    began = spell["time_seconds"]
+    assert began > 20
+    while get(client, f"/api/simulations/{simulation_id}")["time_seconds"] < began + 21:
+        action(client, simulation_id, "step", events=64)
+    [listed] = get(client, events)
+    activity = listed["activity"]
+    assert (activity["seconds"], listed["reactions"]) == (19, [])  # Whole bars of one second.
+    for key, first in (("before", math.floor(began) - 19), ("during", math.ceil(began))):
+        trades, ranges = 0, []
+        for market in get(client, "/api/markets"):
+            history = f"/api/markets/{market['symbol']}/history"
+            bars = [
+                bar
+                for bar in get(client, history, interval_seconds=1, current=False)
+                if first <= bar["start_seconds"] < first + 19
+            ]
+            assert len(bars) == 19
+            trades += sum(bar["trade_count"] for bar in bars)
+            traded = [bar for bar in bars if bar["trade_count"]]
+            low = min(bar["low"] for bar in traded)
+            ranges.append((max(bar["high"] for bar in traded) / low - 1) * 100)
+        assert activity[f"trades_{key}"] == trades > 0
+        assert activity[f"range_percent_{key}"] == pytest.approx(statistics.fmean(ranges), abs=1e-3)
+    # Nothing to compare with at the very start, or once the run has ended.
+    action(client, simulation_id, "reset")
+    action(client, simulation_id, "start")
+    action(client, simulation_id, "pause")
+    cause(client, simulation_id, type="volatility", seconds=1)
+    action(client, simulation_id, "step", events=2_000)
+    assert get(client, events)[0]["activity"] is None
+
+
+def test_an_event_is_sent_again_with_each_reaction(client: TestClient) -> None:
+    simulation_id = started_paused(client, instruments=None, agents={}, seed=3, speed=FROZEN)
+    with client.websocket_connect(f"/api/simulations/{simulation_id}/stream") as ws:
+        receive_snapshot(ws)
+        cause(client, simulation_id, **NEWS)
+        assert receive_until(ws, "event")[-1]["reactions"] == []
+        while not get(client, f"/api/simulations/{simulation_id}/events")[0]["reactions"]:
+            action(client, simulation_id, "step", events=64)
+        again = receive_until(ws, "event")[-1]
+        assert (again["id"], len(again["reactions"])) == (1, 1)
 
 
 def test_an_event_in_a_warm_up_arrives_with_the_snapshot_that_ends_it() -> None:

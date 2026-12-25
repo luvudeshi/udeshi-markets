@@ -235,12 +235,24 @@ seeds and the four instruments that are not followers.
 | News, +3% | 3 | 13 | 69 | 240 | 360 |
 | Unannounced shock, +3% | 0 | 12 | 64 | 233 | 352 |
 | Forced sale of 200 | -16 | -15 | -15 | -7 | 6 |
+| Forced purchase of 200 | 19 | 17 | 17 | 4 | -11 |
 | High volatility for 120 s (absolute) | 0 | 5 | 30 | 45 | 62 |
 
 A +3% change takes one to two simulated minutes to reach the price, and the price then overshoots
 it. News is only slightly faster than a silent shock, because only the fundamental traders react
 to it, and their private signals show them the shock soon anyway. Single paths are noisy: after
 any input the two runs diverge, so a difference of a few bps at 120 s means nothing.
+
+High volatility has no direction, but the market is visibly busier. In the same ten seeds, for a
+spell of 60 s at 300 s (medians; trades and high-low range are over all five instruments):
+
+| | Trades | High-low range, % |
+| --- | ---: | ---: |
+| The minute before | 682 | 0.78 |
+| The volatile minute | 1344 | 1.35 |
+| The same minute without it | 662 | 0.64 |
+
+There were more trades than in the minute before in 9 of the 10 runs, and a wider range in 9.
 
 ## Market presets
 

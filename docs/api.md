@@ -86,9 +86,25 @@ simulation is running or paused. The body depends on `type`:
 | `liquidity` | `symbol`, `side`, `quantity` | A market order from the market environment. |
 | `volatility` | `seconds` (1 to 3600, simulated) | The high-volatility regime for that long. |
 
-The response is `{id, type, time_seconds, symbol, description}`: `id` counts from 1 in each run,
-`symbol` is `null` for `volatility`, and `description` is a sentence to show, including how much
-of a forced order filled and at what average price. Errors: 409 `no_environment` for a
+The response:
+* `id` (counts from 1 in each run), `type`, `time_seconds`, `symbol` (`null` for `volatility`) and
+  `description`, a sentence to show.
+* What was asked for: `change_percent`, `side` and `quantity`, or `seconds`. For a forced order
+  also `filled_quantity` and `average_price` (`null` if nothing filled). Fields of other types are
+  `null`.
+* What the market did then, which fills up as simulated time passes (`GET …/events` has it, and
+  the stream sends the event again each time):
+  * `price_before`: the midprice just before the event, or the last trade's price if a side of the
+    book was empty;
+  * `reactions`: `{after_seconds, price, change_percent}`, the same price 1, 10, 30, 60 and 120
+    simulated seconds later and its change since `price_before`. The live runner stops the clock
+    at exactly those times. While stepping, they are read at the first look after each 64 events;
+  * `activity`: for `volatility`, once it is over, `{seconds, trades_before, trades_during,
+    range_percent_before, range_percent_during}`. It compares the spell with the time just before
+    it, over equally many whole bars (`null` if there is not one on each side).
+
+These are the market's own moves, whatever caused them: a run without the event would have moved
+too. Errors: 409 `no_environment` for a
 simulation without agents or a market, 409 `invalid_state` unless it is running or paused, 409
 `too_many_events` after 200 events in one run, and 409 `change_too_large` if a value would end up
 more than tenfold from its starting price. A refused event changes nothing. The run stays
@@ -273,7 +289,7 @@ stored per run, not the full time series.
    | `trades` | `symbol`, the new trades (with `buyer` and `seller`, as on the tape endpoint) and `omitted`. A jump in simulated time can trade more than the tape keeps: the message carries the newest 1,000 (never more than `UDESHI_TRADE_HISTORY`), each with its counterparties, and counts the rest in `omitted`. |
    | `bars` | `symbol`, the newly closed OHLCV bars, and `omitted`. A jump in simulated time (a step to the end, a fast tick) can close many bars at once: the message carries the newest 1,000 and counts the rest in `omitted`; the history endpoint has them all. |
    | `news` | One published news item (the fields of `GET /api/news`), for subscribed symbols. It comes before the book and trade updates of the same tick. |
-   | `event` | Something a visitor did ([Events](#events)): `kind` (the event's own type: `type` names the message), `id`, `time_seconds`, `symbol` and `description`. It comes before everything it caused; market-wide events go to every client. |
+   | `event` | Something a visitor did ([Events](#events)): `kind` (the event's own type: `type` names the message), `id`, `time_seconds`, `symbol` and the rest of the response there. It comes before everything it caused, and is sent again, with the same `id`, whenever it has a new reaction; market-wide events go to every client. |
    | `agents` | The leaderboard: every participant, as in `GET /api/agents`. Sent at most once per second of wall time, only when something in it changed, and only for simulations with agents or a market environment. |
    | `closed` | The simulation was deleted; the server then closes the socket. |
 

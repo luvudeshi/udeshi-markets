@@ -30,6 +30,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Protocol
 
+from udeshi_api.events import VisitorEvents
 from udeshi_markets.analytics import MarketObserver
 from udeshi_markets.simulation import SECOND, Simulation, SimulationState
 
@@ -47,6 +48,9 @@ REST_SECONDS = 0.001
 take a request through all its stages."""
 SPEED_WINDOW_SECONDS = 2.0
 """Wall-clock window over which the achieved speed is measured."""
+
+_WATCHERS = (MarketObserver, VisitorEvents)
+"""What may ask for the clock to stop (``next_stop``) so that it can look (``observe``)."""
 
 _FINISHED = frozenset({SimulationState.STOPPED, SimulationState.COMPLETED, SimulationState.FAILED})
 
@@ -152,24 +156,27 @@ class LiveRunner:
 
     def _advance(self, simulation: Simulation, target: int) -> None:
         """Advances towards ``target``, within the tick's budgets of events and wall-clock time.
-        With an analytics observer, the clock also stops at each of its sampling times and
-        markout horizons."""
+        The clock also stops at each time the analytics observer (its samples and markout
+        horizons) or the visitors' events (the price some time after one) need to look."""
         observer = getattr(self._session, "observer", None)
         if not isinstance(observer, MarketObserver):
             observer = None
+        visitors = getattr(self._session, "events", None)
+        watchers = [w for w in (observer, visitors) if isinstance(w, _WATCHERS)]
         deadline = self._work_clock() + self._budget
         events = self._max_events
         config = simulation.config
         longest = max(1, SLICE_BARS // len(config.instruments)) * config.bar_interval_ns
         while simulation.state is SimulationState.RUNNING:
-            stop = target if observer is None else min(target, observer.next_stop())
+            stop = min([target, *(watcher.next_stop() for watcher in watchers)])
             until = min(stop, simulation.now + longest)
             limit = min(SLICE_EVENTS, events)
             processed = simulation.run_until(until, max_events=limit)
             events -= processed
             arrived = processed < limit  # Else more events may be due at or before ``until``.
-            if arrived and observer is not None:
-                observer.observe()
+            if arrived:
+                for watcher in watchers:
+                    watcher.observe()
             if (arrived and until >= target) or events <= 0 or self._work_clock() >= deadline:
                 break
         if observer is not None and simulation.state in _FINISHED:
