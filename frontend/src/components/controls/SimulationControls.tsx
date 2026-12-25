@@ -102,7 +102,7 @@ function Clock({
       </span>
       <span
         data-testid="sim-duration"
-        className={`hidden text-2xs lg:inline ${durationError === null ? "text-muted" : "text-ask"}`}
+        className={`hidden text-2xs lg:inline xl:max-[90rem]:hidden ${durationError === null ? "text-muted" : "text-ask"}`}
         title={
           durationError === null ? undefined : `Duration unavailable: ${durationError.message}`
         }

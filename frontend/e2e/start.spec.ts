@@ -450,7 +450,6 @@ test("a slower speed than asked for, and other viewers, are shown", async ({ pag
     await expect(speed).toBeInViewport({ ratio: 1 });
     const [left, right] = [(await speed.boundingBox())!, (await viewers.boundingBox())!];
     expect(left.x + left.width).toBeLessThan(right.x);
-    // Clear of the edge, too: another system's fonts can be a little wider.
     const menu = (await page.getByTestId("sim-menu").boundingBox())!;
     expect(width - menu.x - menu.width, `at ${width}`).toBeGreaterThanOrEqual(12);
   }
