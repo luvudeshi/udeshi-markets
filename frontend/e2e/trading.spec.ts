@@ -273,8 +273,9 @@ test("a resting order that trades is announced, and shows everywhere", async ({
   await request.post(`${API_URL}/api/simulations/${simulation.id}/events`, {
     data: { type: "liquidity", symbol: "ACME", side: "sell", quantity: bid!.quantity + 15 },
   });
-  await expect(page.getByTestId("toast")).toContainText("Bought 15 ACME at");
-  await expect(page.getByTestId("toast")).toContainText("25 left");
+  // Beside the toast about the forced sale itself.
+  const announced = page.getByTestId("toast").filter({ hasText: "Bought 15 ACME at" });
+  await expect(announced).toContainText("25 left");
   await expect(page.getByTestId("book-mine")).toHaveText("25");
   await expect(page.locator("[data-testid=tape-row][data-mine]")).toHaveCount(1);
   await expect(page.getByTestId("chart")).toHaveAttribute("data-fills", "1");
