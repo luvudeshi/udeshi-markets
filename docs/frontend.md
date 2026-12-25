@@ -96,9 +96,10 @@ than one, and the speed achieved when it is under 85% of the one asked for ("38Ã
 1024 to 1279 px the bar has no room for that; narrower, it is in the menu, beside the speed.
 
 **The tour** (`components/tour/`) is five cards beside the panels they describe (`steps.ts`). It is
-offered once, 6 s after a visitor's own or a watched market is live and running, and stays in the menu. A step
-brings its panel forward with `useView`. Its `hands` sentence appears only if the panel holds a
-control for it, and never to someone who only watches.
+offered once, when a visitor's own or a watched market is live and running and nothing has been
+pressed for 6 s, and stays in the menu. A step brings its panel forward with `useView`. Its
+`hands` sentence appears only if the panel holds a control for it, and never to someone who only
+watches.
 
 ## Panels
 

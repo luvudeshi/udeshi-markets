@@ -44,7 +44,7 @@ export function PageTabs({ className = "" }: { className?: string }) {
         onChange={show}
         label="Panels"
         controls="panels"
-        className="max-md:w-full max-md:gap-0 max-md:*:min-w-11 max-md:*:flex-auto md:gap-5"
+        className="*:mb-0 max-md:w-full max-md:gap-0 max-md:*:min-w-11 max-md:*:flex-auto md:gap-5"
       />
     </div>
   );
