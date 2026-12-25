@@ -70,6 +70,24 @@ Its settings:
 * **Experiment runs.** A run keeps one bar per instrument, a 1,000-trade tape and no
   observer record. Its digest and metrics match a run with the full record.
 
+**A slow host slows markets down, not the service.** Measured on an Apple M4 with the server
+process stopped for 90 of every 100 ms (`SIGSTOP`/`SIGCONT`, an emulation of 0.1 CPU, on a faster
+core than Render's). One stream client was connected, and `/api/health` was polled every 50 ms for
+25 s (20 s at 10×). The last column is the version before the runner had a wall-clock budget.
+
+| Market and speed | Achieved | Health check, median / longest | Before |
+| --- | --- | --- | --- |
+| Default (26 agents), 10× | 10× | 53 / 66 ms | 53 / 65 ms at 10× |
+| Default, 50× | 47× | 55 / 282 ms | 159 / 1,155 ms at 50× |
+| Default, 100× | 73× | 55 / 273 ms | 171 / 1,161 ms at 100× |
+| 61 agents, 100× | 24× | 54 / 389 ms | 393 / 19,860 ms at 38× |
+| 500 agents, 50 instruments, 10,000× | below 0.01× | 731 / 1,248 ms | 34,029 ms (two checks answered) |
+
+* A 120-second warm-up took 1.8 s with the default agents and 4.6 s with 61, with health checks
+  answered within 163 and 266 ms.
+* On a full core, a step of 100,000 events in the 500-agent market held up other requests for at
+  most 66 ms (1,785 ms before).
+
 **What the free plan means** (Render's docs and terms, checked 2026-11-04):
 * **Idle instances sleep.** After 15 minutes without an inbound request or WebSocket message
   the instance stops. The next request waits about a minute for it to start. The stream

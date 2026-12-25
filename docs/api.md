@@ -16,8 +16,12 @@ Settings come from environment variables:
 | --- | --- | --- |
 | `UDESHI_HOST` / `UDESHI_PORT` (or `PORT`) | `127.0.0.1` / `8000` | Bind address. |
 | `UDESHI_TICK_SECONDS` | `0.05` | Live runner tick (update rate 1/tick). |
-| `UDESHI_MAX_SESSIONS` | `8` | Simulations kept in memory; the oldest finished ones are evicted beyond this. |
-| `UDESHI_MAX_EVENTS_PER_TICK` | `200000` | Cap that keeps a busy simulation from starving the event loop. |
+| `UDESHI_TICK_BUDGET_SECONDS` | `0.025` | Wall-clock time one tick, or one slice of a warm-up or of a long step, may spend advancing a simulation before other requests are served (see [Pacing](#pacing-warm-up-and-idle-markets)). |
+| `UDESHI_MAX_EVENTS_PER_TICK` | `200000` | Cap on the events processed in one tick. |
+| `UDESHI_MAX_SESSIONS` | `8` | Simulations kept in memory. Beyond this one is [evicted](#eviction), or creation is refused. |
+| `UDESHI_IDLE_PAUSE_SECONDS` | `0` (off) | A running simulation with no stream client for this long stands still until one connects. |
+| `UDESHI_OWNED_SIMULATIONS` | `false` | `true`: changing a simulation or trading in it needs its [control key](#control-keys). |
+| `UDESHI_MAX_STREAMS` / `UDESHI_MAX_STREAMS_PER_SIMULATION` | `0` (no limit) | WebSocket streams served at once, in total and for one simulation. Beyond them a stream is closed with code 4429. |
 | `UDESHI_STREAM_QUEUE_SIZE` | `512` | Per-client WebSocket buffer, in messages. A client that falls further behind is sent a fresh snapshot. |
 | `UDESHI_STREAM_BOOK_DEPTH` | `15` | Levels per side in streamed books. |
 | `UDESHI_MAX_BARS` | `500000` | Most OHLCV bars a simulation may produce (instruments × duration ÷ bar interval). Larger requests get 422. |
@@ -25,6 +29,7 @@ Settings come from environment variables:
 | `UDESHI_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed origins (the Next.js terminal). |
 | `UDESHI_DATABASE_URL` | none | Where experiment results are kept: a SQLAlchemy URL such as `postgresql+psycopg://user:password@host:5432/db` (Compose sets one). Unset: an in-memory SQLite database, lost when the process exits. |
 | `UDESHI_EXPERIMENT_WORKERS` | min(4, CPUs) | Worker processes that run experiment simulations. |
+| `UDESHI_MAX_UNFINISHED_EXPERIMENTS` | `0` (no limit) | Experiments queued or running at once. Beyond this, submitting one gets 429. |
 
 ## Conventions
 
@@ -43,9 +48,12 @@ Settings come from environment variables:
   | Status | Codes |
   | --- | --- |
   | 404 | `unknown_simulation`, `no_active_simulation`, `unknown_symbol`, `order_not_found`, `unknown_agent`, `not_found` |
-  | 409 | `invalid_state` (e.g. pausing a simulation that is not running) |
+  | 403 | `not_yours` (a changing request without the simulation's control key) |
+  | 409 | `invalid_state` (e.g. pausing a simulation that is not running), `busy` (a step while the last one is still being taken) |
   | 405 | `http_error`, with an `Allow` header listing every method of the path |
   | 422 | `validation_error` (with per-field `details`; also for infinities, NaN and out-of-range ids), `invalid_configuration` (including a bar budget above `UDESHI_MAX_BARS`), `invalid_price`, `invalid_interval` |
+  | 429 | `queue_full` (too many unfinished experiments) |
+  | 503 | `server_full` (somebody is watching every simulation the server can hold) |
   | 500 | `internal_error` (logged with traceback; no internals in the response) |
 
 ## Endpoints
@@ -55,12 +63,59 @@ Settings come from environment variables:
 | Method & path | Body | Description |
 | --- | --- | --- |
 | `GET /api/simulations` | — | All simulations held in memory. |
-| `POST /api/simulations` | `SimulationCreate` | Creates a simulation (201) and makes it active. All fields are optional: `instruments` (`symbol`, `reference_price`, `tick_size`; defaults to ACME, NOVA, QUANT, ORBIT, VECTOR), `duration_seconds`, `seed`, `order_latency_ms`, `bar_interval_seconds` (at least 0.001), `speed`, `initial_cash` (every participant's starting cash; default 1,000,000), and `agents` and `market` (see [Agents and market](#agents-and-market)). Sessions beyond `UDESHI_MAX_SESSIONS` are evicted: stopped or completed ones first, then the oldest; never the active one. |
-| `GET /api/simulations/{id}` | — | State (`created`, `running`, `paused`, `stopped`, `completed` or `failed`, with `error` set), simulated time, progress, speed, configuration (including the effective `initial_cash`, `agents` and `market`), counters and run digest. |
+| `POST /api/simulations` | `SimulationCreate` | Creates a simulation (201) and makes it active. All fields are optional: `instruments` (`symbol`, `reference_price`, `tick_size`; defaults to ACME, NOVA, QUANT, ORBIT, VECTOR), `duration_seconds`, `seed`, `order_latency_ms`, `bar_interval_seconds` (at least 0.001), `speed`, `initial_cash` (every participant's starting cash; default 1,000,000), `name` (a label, at most 60 characters), `warmup_seconds` (see [Pacing](#pacing-warm-up-and-idle-markets); default 0, shorter than the duration), and `agents` and `market` (see [Agents and market](#agents-and-market)). The response is the simulation plus its `control_key`, which nothing else ever returns. Beyond `UDESHI_MAX_SESSIONS`, one simulation is [evicted](#eviction), or this gets 503 `server_full`. |
+| `GET /api/simulations/{id}` | — | State (`created`, `running`, `paused`, `stopped`, `completed` or `failed`, with `error` set), simulated time, progress, speed, configuration (including the effective `initial_cash`, `agents` and `market`), counters and run digest. Also how it is being run: `warming`, `effective_speed`, `idle`, `viewers` (stream clients) and `controlled`, explained [below](#pacing-warm-up-and-idle-markets). |
 | `DELETE /api/simulations/{id}` | — | Stops the simulation and drops it (204). Stream clients receive `{"type": "closed"}`. |
 | `POST /api/simulations/{id}/start` · `pause` · `resume` · `stop` · `reset` | — | Lifecycle transitions (409 when not allowed). |
 | `POST /api/simulations/{id}/speed` | `{"speed": 10}` | Simulated seconds per wall-clock second. |
-| `POST /api/simulations/{id}/step` | `{"events": 100}` | Processes events one batch at a time; only while paused. |
+| `POST /api/simulations/{id}/step` | `{"events": 100}` | Processes that many events; only while paused. A long step is taken in slices, so other requests are answered meanwhile. Resuming, stopping, resetting or deleting the simulation ends it early; a second step gets 409 `busy`. |
+
+#### Pacing, warm-up and idle markets
+
+Every tick, the live runner advances a simulation by the wall-clock time that has passed × its
+`speed`. The same event loop serves every request and stream, so a tick is bounded:
+* It works for at most `UDESHI_TICK_BUDGET_SECONDS` (checked every 64 events), and is credited
+  with at most four ticks of elapsed time.
+* What does not fit is dropped, not carried over. A market too busy for the host therefore runs
+  slower than asked. It does not make each tick longer than the last until nothing else runs.
+* `effective_speed` says what was achieved over the last 2 seconds, in simulated seconds per
+  second. It is `null` when the simulation is not running, warming up, idle, or has run for less
+  than half a second.
+
+Pacing never changes a run: event order, digest and analytics samples are the same at every
+speed.
+
+**Warm-up.** With `warmup_seconds`, a started simulation first runs to that time as fast as the
+budget allows, so that the market opens with a history. Its state is `running` and `warming` is
+`true` meanwhile, and `time_seconds` climbs. The stream carries only the `simulation` status,
+then one fresh `snapshot` when the market opens at exactly `warmup_seconds`. Pausing or stopping
+works during a warm-up and sends the snapshot at once. A reset simulation warms up again when it
+is started. The state at the end is the one an ordinary run has at that time (same digest).
+
+**Idle markets.** With `UDESHI_IDLE_PAUSE_SECONDS`, a running simulation without a stream client
+for that long stands still. Its state stays `running`, and `idle` is `true`. It continues, with
+no jump in time, when a client connects or it is resumed. Reading it over REST does not count
+as watching, so leave this off for clients that only poll.
+
+#### Eviction
+
+A new simulation takes the place of another when `UDESHI_MAX_SESSIONS` are held. The first of
+these that exists goes, and among equals the one left unwatched the longest:
+1. a finished one that nobody watches;
+2. one that was never started, once it is 30 seconds old, that nobody watches;
+3. any other that nobody watches;
+4. a finished one that is watched.
+
+One that is watched and can still run is never evicted. If there is nothing else, creation gets
+503 `server_full`.
+
+#### Control keys
+
+`POST /api/simulations` returns a `control_key`. With `UDESHI_OWNED_SIMULATIONS=true`, every
+request that changes that simulation or trades in it (lifecycle, speed, step, delete, orders,
+cancels) must send it as `X-Control-Key: <key>`, or gets 403 `not_yours`. `controlled` tells
+clients whether keys are needed. Reads and streams are open to everyone. This keeps visitors of a
+shared server out of each other's markets; it is not user authentication.
 
 ### Markets
 
@@ -140,9 +195,8 @@ The definitions are in [quantitative-metrics.md](quantitative-metrics.md) and
 [market-microstructure.md](market-microstructure.md).
 
 The live runner stops the clock at every sampling instant and markout horizon, as the experiment
-runner does, so live metrics are measured at exactly the right times. The exception is very high
-speeds: past 100 stops in one runner tick, the rest of the tick runs in one go, so samples thin
-out and markouts are read at the tick's end. A reset starts the analytics afresh.
+runner does, so live metrics are measured at exactly the right times at any speed. The exception
+is stepping, which samples after every 64 events. A reset starts the analytics afresh.
 
 ### Experiments
 
@@ -150,6 +204,10 @@ An experiment runs one market many times, with seeds `base_seed`, `base_seed + 1
 for every point of a parameter sweep. Runs execute in background worker processes, and each is
 stored as it finishes. Every run is a pure function of its settings and seed, so its `digest`
 and metrics are exactly what the Python library gives for the same seed.
+
+Unfinished experiments take turns: each free worker takes the next run of the experiment that has
+waited longest, so a long experiment does not hold up a short one. An experiment is `queued`
+until its first run starts.
 
 | Method & path | Description |
 | --- | --- |
@@ -180,7 +238,7 @@ stored per run, not the full time series.
 
    | `type` | Payload |
    | --- | --- |
-   | `simulation` | `state`, `time_seconds`, `progress`, `speed`, `error`. Sent only when one of them changes. |
+   | `simulation` | `state`, `time_seconds`, `progress`, `speed`, `error`, `name`, `warmup_seconds`, `warming`, `effective_speed`, `idle`, `viewers`, `controlled` (as in `GET /api/simulations/{id}`). Sent only when one of them changes. |
    | `book` | The same fields as the order-book endpoint, for a symbol whose book changed. |
    | `market` | The market summary for that symbol. |
    | `trades` | `symbol`, the new trades (with `buyer` and `seller`, as on the tape endpoint) and `omitted`. A jump in simulated time can trade more than the tape keeps: the message carries the newest 1,000 (never more than `UDESHI_TRADE_HISTORY`), each with its counterparties, and counts the rest in `omitted`. |
@@ -193,9 +251,10 @@ stored per run, not the full time series.
    market or grow server memory. Updates are queued one tick's batch at a time. When a client's
    buffer cannot take a whole batch, its pending updates are discarded and replaced by a fresh
    `snapshot`, which already includes everything it missed. Every client also receives a fresh
-   snapshot after a reset (trade ids restart at 1).
+   snapshot after a reset (trade ids restart at 1) and at the end of a warm-up.
 4. **Close codes.** The server accepts the connection, then closes it with code `4404` for an
-   unknown simulation or `4400` for an unknown symbol, with a reason. (Closing before accepting
+   unknown simulation, `4400` for an unknown symbol, or `4429` when the simulation or the server
+   already serves as many streams as it may, with a reason. (Closing before accepting
    would reach clients as a bare HTTP 403.) Client messages, text or binary, are ignored.
 
 ## Concurrency model
@@ -206,6 +265,10 @@ without locks:
   run in a thread pool.
 * Each live simulation's runner is an asyncio task on the same event loop.
 * Handlers never `await` between reading and mutating simulation state, so engine calls are
-  serialised by construction.
+  serialised by construction. (A long step is the exception: it gives way between slices, and
+  checks after each one that the simulation is still paused and the step still wanted.)
+* Whatever advances a simulation (a tick, a warm-up, a step) gives way to the event loop after
+  `UDESHI_TICK_BUDGET_SECONDS`.
 * Experiments never touch a live simulation. Their runs execute in separate worker processes,
-  and their database calls run in a thread, so neither blocks the event loop.
+  and their database calls and the validation of their settings run in a thread, so none of it
+  blocks the event loop.

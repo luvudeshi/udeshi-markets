@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import statistics
 import threading
 import time
 import urllib.request
@@ -90,3 +91,26 @@ def test_binary_frames_are_ignored(server: str, caplog: pytest.LogCaptureFixture
             pass
         assert message["bids"][0]["quantity"] == 1
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+def test_a_market_too_big_for_the_host_does_not_hold_up_other_requests(server: str) -> None:
+    """The runner has a wall-clock budget. Without one, each tick of this market had to catch up
+    on the time the last one took, and health checks waited for seconds, then longer."""
+    heavy = {
+        "instruments": [{"symbol": f"S{i}", "reference_price": 100} for i in range(50)],
+        "agents": {"random_traders": 400, "pairs_traders": 0, "order_frequency": 100},
+        "market": {"pairs": []},
+        "speed": 10_000,
+    }
+    simulation_id = post(server, "/api/simulations", heavy)["id"]
+    post(server, f"/api/simulations/{simulation_id}/start")
+    waits = []
+    until = time.monotonic() + 1.5
+    while time.monotonic() < until:
+        began = time.monotonic()
+        with urllib.request.urlopen(f"http://{server}/api/health", timeout=30) as response:
+            assert response.status == 200
+        waits.append(time.monotonic() - began)
+        time.sleep(0.01)
+    assert statistics.median(waits) < 0.25
+    assert max(waits) < 1.0

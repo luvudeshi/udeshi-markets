@@ -38,7 +38,7 @@ SLICE_BARS = 1_000
 MAX_ELAPSED_TICKS = 4
 """Wall-clock time credited to one tick, at most: a tick that comes later than this is late, and
 the rest of its lateness is dropped."""
-REST_SECONDS = 0.005
+REST_SECONDS = 0.001
 """Least pause between two bursts of work (never more than a tick), in which the event loop can
 take a request through all its stages."""
 SPEED_WINDOW_SECONDS = 2.0

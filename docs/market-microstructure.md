@@ -30,8 +30,8 @@ tests check on every instrument.
 **When m′ is read.**
 * **Experiments:** `run_observed` stops the simulated clock exactly at t + τ for every trade, so
   m′ is the midprice after everything that happened up to and including that instant.
-* **Live API sessions:** the runner advances in ticks, so m′ is read at the first tick at or
-  after t + τ, which is later by less than one tick.
+* **Live API sessions:** the runner stops the clock at the same instants, so m′ is the same. Only
+  stepping by hand reads it later, at the first of the stops (every 64 events) after t + τ.
 * **End of run:** trades within τ of the end have no markout. They are counted
   (`trades_without_markout`) and excluded.
 
