@@ -12,8 +12,8 @@ const HOLD_MS = 800;
 
 /**
  * Holds one side of the ladder to its prices while somebody aims at it: each row keeps its price
- * and shows what is there now. ``aim`` starts that, or prolongs it; it ends by itself, or with
- * ``release``. The other side and the best prices in the middle stay live throughout.
+ * and shows what is there now. ``aim`` starts that, or prolongs it; it ends by itself (not while
+ * ``pressed``, when another ``aim`` or a ``release`` is still to come), or with ``release``. The other side and the best prices in the middle stay live throughout.
  */
 export function useHeldBook(book: OrderBookOut, onAim?: (holding: boolean) => void) {
   const [start, setStart] = useState<{ side: BookSide; levels: readonly LevelOut[] } | null>(null);
@@ -32,9 +32,9 @@ export function useHeldBook(book: OrderBookOut, onAim?: (holding: boolean) => vo
     onAim?.(false);
   }, [onAim]);
   const aim = useCallback(
-    (side: BookSide) => {
+    (side: BookSide, pressed = false) => {
       clearTimeout(timer.current);
-      timer.current = setTimeout(release, HOLD_MS);
+      if (!pressed) timer.current = setTimeout(release, HOLD_MS);
       if (holding.current === side) return;
       holding.current = side;
       setStart({ side, levels: sideOf(shown.current, side) });

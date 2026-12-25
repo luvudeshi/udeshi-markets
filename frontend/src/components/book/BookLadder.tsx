@@ -279,7 +279,7 @@ export function BookLadder({
   const onPointerDown = (event: PointerEvent) => {
     const row = event.button === 0 ? rowOf(event.target) : null;
     pressed.current = row === null ? null : read(row);
-    if (row !== null) aim(sideOf(row));
+    if (row !== null) aim(sideOf(row), true);
   };
   const onClick = (event: MouseEvent) => {
     const row = rowOf(event.target);
@@ -319,9 +319,16 @@ export function BookLadder({
       onPointerDown={onPointerDown}
       onPointerMove={(event) => {
         const row = event.pointerType === "mouse" ? rowOf(event.target) : null;
-        if (row !== null) aim(sideOf(row));
+        if (row !== null) aim(sideOf(row), pressed.current !== null);
       }}
-      onPointerLeave={release}
+      onPointerUp={() => {
+        if (pressed.current !== null) aim(pressed.current.side);
+      }}
+      onPointerLeave={(event) => {
+        // A mouse dragged out has let go of its row. A finger always leaves before the click.
+        if (event.pointerType === "mouse") pressed.current = null;
+        release();
+      }}
       onPointerCancel={release}
       onClick={onClick}
       onKeyDown={onKeyDown}

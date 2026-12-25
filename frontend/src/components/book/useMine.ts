@@ -22,8 +22,8 @@ export function useMine(symbol: string): Record<BookSide, ReadonlyMap<number, Mi
   const tick = useTerminal((state) => state.markets[symbol]?.market.tick_size ?? 0.01);
   return useMemo(() => {
     const mine = { bid: new Map<number, Mine>(), ask: new Map<number, Mine>() };
-    const add = (side: "buy" | "sell", ticks: number, quantity: number, waiting: boolean) => {
-      const levels = side === "buy" ? mine.bid : mine.ask;
+    const add = (side: BookSide, ticks: number, quantity: number, waiting: boolean) => {
+      const levels = mine[side];
       const at = levels.get(ticks);
       levels.set(ticks, {
         quantity: (at?.quantity ?? 0) + quantity,
@@ -32,11 +32,15 @@ export function useMine(symbol: string): Record<BookSide, ReadonlyMap<number, Mi
     };
     for (const order of orders) {
       if (order.symbol !== symbol) continue;
-      add(order.side, order.price_ticks, order.remaining_quantity, false);
+      add(order.side === "buy" ? "bid" : "ask", order.price_ticks, order.remaining_quantity, false);
     }
     for (const order of pending) {
       if (order.symbol !== symbol || order.price === null) continue;
-      add(order.side, Math.round(order.price / tick), order.quantity, true);
+      // It will rest on its own side, or trade with the level that was pressed on the other one:
+      // whichever row has its price shows it.
+      for (const side of ["bid", "ask"] as const) {
+        add(side, Math.round(order.price / tick), order.quantity, true);
+      }
     }
     return mine;
   }, [orders, pending, symbol, tick]);

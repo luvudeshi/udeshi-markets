@@ -54,7 +54,8 @@ function inventory(agent: AgentOut, symbols: readonly string[]): string {
 
 /**
  * Every participant's standing, as the backend values it at the current marks, sortable by
- * performance. The visitor's own row stays on top, with its rank. Selecting a row opens the participant's detail.
+ * performance. The visitor's own row stays on top, with its rank. Selecting a row opens the
+ * participant's detail.
  */
 export function Leaderboard({ className = "" }: { className?: string }) {
   const simulationId = useTerminal((state) => state.simulationId);
