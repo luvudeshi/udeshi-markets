@@ -4,7 +4,7 @@
  * what came of it.
  */
 import { changeOrders, refreshAccount, useAccount } from "@/components/account/account-store";
-import { PHONE, useView } from "@/components/shell/view-store";
+import { useView } from "@/components/shell/view-store";
 import { toast } from "@/components/ui/toast";
 import type { Api } from "@/lib/api";
 import { describeError } from "@/lib/errors";
@@ -56,20 +56,19 @@ function tickOf(symbol: string): number {
   return useTerminal.getState().markets[symbol]?.market.tick_size ?? 0.01;
 }
 
-/** Tickets on screen. Without one, or on a phone, where what is under its button may be out of
- * view, an outcome is said in a toast. */
-let ticketsShown = 0;
-export function ticketShown(): () => void {
-  ticketsShown += 1;
+/** Whether the ticket's place for outcomes is in sight. Where it is not (another tab, a short
+ * window, a phone's keyboard over it), an outcome is said in a toast. */
+let inSight: () => boolean = () => false;
+export function ticketShown(place: () => boolean): () => void {
+  inSight = place;
   return () => {
-    ticketsShown -= 1;
+    if (inSight === place) inSight = () => false;
   };
 }
 
 function report(simulationId: string, symbol: string, outcome: Outcome): void {
   useTicket.getState().report(draftKey(simulationId, symbol), outcome);
-  const inView = ticketsShown > 0 && !window.matchMedia(PHONE).matches;
-  if (inView && useTerminal.getState().selectedSymbol === symbol) return;
+  if (useTerminal.getState().selectedSymbol === symbol && inSight()) return;
   if (outcome.kind === "error") {
     const { title, detail } = describeRefusal(outcome.problem, String(tickOf(symbol)));
     toast({ title, tone: "error", detail: detail ?? undefined });
@@ -93,6 +92,7 @@ async function place(
   const sentAt = Date.now();
   const { symbol, side, price, quantity } = request;
   const id = nextPending++;
+  const { run } = useTerminal.getState();
   useAccount.setState(({ pending }) => ({
     pending: [...pending, { id, symbol, side, price, quantity }],
   }));
@@ -110,8 +110,9 @@ async function place(
   }
   settle(key, sentAt);
   useAccount.setState(({ pending }) => ({ pending: pending.filter((order) => order.id !== id) }));
-  const { simulationId: current, status } = useTerminal.getState();
-  if (current !== simulationId) return; // Another market is on screen: it is not about this one.
+  const { simulationId: current, run: currentRun, status } = useTerminal.getState();
+  // Another market is on screen, or this one has started over: the order is not in it.
+  if (current !== simulationId || currentRun !== run) return;
   if (outcome.kind === "order" && price !== null && outcome.order.resting_quantity > 0) {
     const { order_id, resting_quantity } = outcome.order;
     changeOrders((orders) =>
@@ -180,13 +181,26 @@ function setCancelling(ids: readonly number[], on: boolean): void {
   });
 }
 
-async function cancelling(ids: readonly number[], call: () => Promise<unknown>): Promise<void> {
+async function cancelling(
+  simulationId: string,
+  ids: readonly number[],
+  call: () => Promise<unknown>,
+): Promise<void> {
+  // Order ids start over with every run and simulation: the answer is about those shown then.
+  const { run } = useTerminal.getState();
+  const elsewhere = () => {
+    const now = useTerminal.getState();
+    return now.simulationId !== simulationId || now.run !== run;
+  };
   setCancelling(ids, true);
   try {
     await call();
+    if (elsewhere()) return;
     changeOrders((orders) => orders.filter((order) => !ids.includes(order.order_id)));
   } catch (error) {
+    if (elsewhere()) return;
     const problem = describeError(error);
+    if (problem.code === "not_yours") useTicket.getState().refused(simulationId);
     if (problem.code === "order_not_found") {
       toast({
         title: "Too late to cancel",
@@ -199,8 +213,10 @@ async function cancelling(ids: readonly number[], call: () => Promise<unknown>):
       toast({ title, tone: "error", detail: what ?? undefined });
     }
   } finally {
-    setCancelling(ids, false);
-    refreshAccount();
+    if (!elsewhere()) {
+      setCancelling(ids, false);
+      refreshAccount();
+    }
   }
 }
 
@@ -211,7 +227,7 @@ export function cancelOrder(
   orderId: number,
 ): Promise<void> {
   if (useAccount.getState().cancelling.has(orderId)) return Promise.resolve();
-  return cancelling([orderId], () => api.cancelOrder(simulationId, symbol, orderId));
+  return cancelling(simulationId, [orderId], () => api.cancelOrder(simulationId, symbol, orderId));
 }
 
 /** Cancels the visitor's resting orders in every market. */
@@ -219,7 +235,7 @@ export function cancelAll(api: Api, simulationId: string): Promise<void> {
   const { orders, cancelling: under } = useAccount.getState();
   const ids = orders.map((order) => order.order_id);
   if (ids.length === 0 || ids.every((id) => under.has(id))) return Promise.resolve();
-  return cancelling(ids, () => api.cancelAllOrders(simulationId));
+  return cancelling(simulationId, ids, () => api.cancelAllOrders(simulationId));
 }
 
 /**

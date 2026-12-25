@@ -45,6 +45,8 @@ interface TicketStore {
   /** A level picked in the book: a limit order at its price, at the quantity already set. */
   pick(key: string, side: Side, price: string): void;
   arrived(): void;
+  /** The simulation starts over: prices and outcomes of the run before are about nothing now. */
+  startOver(simulationId: string): void;
   report(key: string, outcome: Outcome): void;
   setOneClick(on: boolean): void;
   refused(simulationId: string): void;
@@ -83,6 +85,18 @@ export const useTicket = create<TicketStore>()((set) => ({
       outcomes: without(state.outcomes, key),
     })),
   arrived: () => set({ arriving: null }),
+  startOver: (simulationId) =>
+    set(({ drafts, outcomes }) => {
+      const mine = ([key]: [string, unknown]) => key.startsWith(draftKey(simulationId, ""));
+      return {
+        drafts: Object.fromEntries(
+          Object.entries(drafts).map((entry) =>
+            mine(entry) ? [entry[0], { ...entry[1], price: "" }] : entry,
+          ),
+        ),
+        outcomes: Object.fromEntries(Object.entries(outcomes).filter((entry) => !mine(entry))),
+      };
+    }),
   report: (key, outcome) => set(({ outcomes }) => ({ outcomes: { ...outcomes, [key]: outcome } })),
   setOneClick: (oneClick) => set({ oneClick }),
   refused: (simulationId) =>

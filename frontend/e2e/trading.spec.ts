@@ -130,7 +130,7 @@ test("the rows hold their prices while the pointer aims at one", async ({ page, 
   await expect.poll(prices).toBe(await asksNow());
 });
 
-test("a press held long enough for the book to move on still picks the price it began on", async ({
+test("a row keeps its price for as long as it is pressed, and a press dragged away is no press", async ({
   page,
   request,
 }) => {
@@ -138,18 +138,34 @@ test("a press held long enough for the book to move on still picks the price it 
   await openTerminal(page);
   const row = page.getByTestId("book-bid-row").first();
   const pressed = (await row.getAttribute("data-price"))!;
+  const move = async () => {
+    const { best_bid } = await bookOf(request, simulation);
+    for (let i = 0; (await bookOf(request, simulation)).best_bid === best_bid; i += 1) {
+      expect(i).toBeLessThan(40);
+      await step(request, simulation.id, 100);
+    }
+  };
   await row.hover();
   await page.mouse.down();
-  await page.waitForTimeout(1_000); // Longer than the rows hold.
-  for (let i = 0; (await row.getAttribute("data-price")) === pressed; i += 1) {
-    expect(i).toBeLessThan(40);
-    await step(request, simulation.id, 100);
-    await page.waitForTimeout(150);
-  }
+  await page.waitForTimeout(1_000); // Longer than the rows hold for a pointer that only rests.
+  await move();
+  const { best_bid } = await bookOf(request, simulation);
+  await expect(page.getByTestId("best-bid")).toHaveText(fmtNumber(best_bid, 2));
+  await expect(row).toHaveAttribute("data-price", pressed);
   await page.mouse.up();
   const ticket = page.getByTestId("order-ticket");
   await expect(ticket.getByLabel("Price")).toHaveValue(Number(pressed).toFixed(2));
   await expect(ticket.getByRole("radio", { name: "Sell" })).toBeChecked();
+  await expect(row).toHaveAttribute("data-price", String(best_bid)); // Live again.
+
+  await ticket.getByRole("button", { name: "Best bid" }).click();
+  await row.hover();
+  await page.mouse.down();
+  await page.getByTestId("chart").hover();
+  await move();
+  await row.hover();
+  await page.mouse.up();
+  await expect(ticket.getByLabel("Price")).toHaveValue("");
 });
 
 test("one-click trading is off until asked for, says so, and does not outlive the visit", async ({
@@ -169,6 +185,7 @@ test("one-click trading is off until asked for, says so, and does not outlive th
   const row = page.getByTestId("book-ask-row").first();
   const price = Number(await row.getAttribute("data-price"));
   await row.dblclick(); // One order, however nervous the finger.
+  await expect(row.getByTestId("book-mine")).toHaveText("10", { timeout: 250 }); // On its way.
   await expect(page.getByTestId("toast")).toContainText("ACME at"); // No ticket is in view.
   await page.waitForTimeout(500);
   expect(sent).toMatchObject([{ side: "buy", type: "limit", price, quantity: 10 }]);
@@ -230,9 +247,15 @@ test("resting orders of every market are listed, marked in the book and cancelle
     .click();
   await expect(rows).toHaveCount(3);
   await expect(mine).toHaveText(["4", "5"]);
+  // By keyboard: the focus goes on to the next order, not to the top of the page.
+  await rows.first().getByRole("button").focus();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByRole("button")).toBeFocused();
   await page.getByTestId("cancel-all").click();
   await expect(rows).toHaveCount(0);
   await expect(mine).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Your orders" })).toBeFocused();
   expect(await account.orders(request, simulation)).toEqual([]);
 });
 
@@ -275,6 +298,35 @@ test("a resting order that trades is announced, and shows everywhere", async ({
   const fills = await account.fills(request, simulation);
   await expect(panel.getByTestId("portfolio-fill")).toHaveCount(fills.length);
   await expect(panel.getByTestId("portfolio-fill").first()).toContainText("maker");
+});
+
+test("the ticket keeps up with an order left in the book, and forgets the run before", async ({
+  page,
+  request,
+}) => {
+  const simulation = await steppedMarket(request, EVENTS, QUOTED);
+  const [bid] = (await bookOf(request, simulation)).bids;
+  await openTerminal(page);
+  await page.getByRole("tab", { name: "Order entry" }).click();
+  const ticket = page.getByTestId("order-ticket");
+  const result = ticket.getByTestId("ticket-result");
+  await ticket.getByLabel("Price").fill(String(bid!.price));
+  await ticket.getByLabel("Quantity").fill("40");
+  await ticket.getByTestId("ticket-submit").click();
+  await expect(result).toContainText("Your order to buy 40 ACME");
+  await expect(ticket.getByTestId("cancel-all")).toBeInViewport({ ratio: 1 });
+  await request.post(`${API_URL}/api/simulations/${simulation.id}/events`, {
+    data: { type: "liquidity", symbol: "ACME", side: "sell", quantity: bid!.quantity + 15 },
+  });
+  await expect(result).toContainText("Bought 15 of 40 ACME");
+  await expect(result).toContainText("25 waiting in the book");
+  await ticket.getByRole("button", { name: /Cancel order/ }).click();
+  await expect(result).toContainText("25 cancelled");
+
+  await lifecycle(request, simulation.id, "reset");
+  await expect(result).toHaveCount(0);
+  await expect(ticket.getByLabel("Price")).toHaveValue("");
+  await expect(ticket.getByLabel("Quantity")).toHaveValue("40");
 });
 
 test("flattening closes a position, or says what is left of it", async ({ page, request }) => {
@@ -406,6 +458,13 @@ test.describe("on a phone", () => {
     await expect(submit).toBeInViewport({ ratio: 1 });
     await expect(submit).toHaveText(`Sell 10 ACME @ ${fmtNumber(price, 2)}`);
     await expect(page.getByLabel("Quantity")).not.toBeFocused(); // No keyboard over the page.
+    await submit.tap();
+    // Under the button, where there is room for it; otherwise in a toast. Not in both.
+    await expect(page.getByTestId("ticket-result")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("ticket-result")).toContainText("ACME at");
+    await expect(page.getByTestId("toast")).toHaveCount(0);
+    await page.setViewportSize({ width: 375, height: 600 });
+    await page.waitForTimeout(500); // Sooner, the same order again would be a double tap.
     await submit.tap();
     await expect(page.getByTestId("toast")).toContainText("ACME at");
     await page.getByRole("tab", { name: "Portfolio" }).tap();

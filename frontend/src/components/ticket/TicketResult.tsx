@@ -1,8 +1,15 @@
 "use client";
 
+import { useAccount } from "@/components/account/account-store";
 import { fmtInt, fmtNumber } from "@/lib/format";
 
-import { describeOrder, describeRefusal, type Outcome, type OutcomeTone } from "./outcome";
+import {
+  describeOrder,
+  describeRefusal,
+  followOrder,
+  type Outcome,
+  type OutcomeTone,
+} from "./outcome";
 
 const TONES: Record<OutcomeTone, string> = {
   good: "text-bid border-bid/50 bg-bid-soft",
@@ -11,8 +18,9 @@ const TONES: Record<OutcomeTone, string> = {
   bad: "text-ask border-ask/50 bg-ask-soft",
 };
 
-/** What became of the last order: in words, then each fill if there were several. */
+/** What became of the last order, up to now: in words, then each fill if there were several. */
 export function TicketResult({ outcome, tick }: { outcome: Outcome; tick: string }) {
+  const { ready, orders, fills } = useAccount();
   if (outcome.kind === "error") {
     const { code } = outcome.problem;
     const { label, title, detail } = describeRefusal(outcome.problem, tick);
@@ -34,7 +42,8 @@ export function TicketResult({ outcome, tick }: { outcome: Outcome; tick: string
       </div>
     );
   }
-  const { order, request, decimals } = outcome;
+  const { request, decimals } = outcome;
+  const order = ready ? followOrder(outcome.order, orders, fills) : outcome.order;
   const { label, tone, title, detail } = describeOrder(request, order, decimals);
   return (
     <div

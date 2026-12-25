@@ -9,6 +9,7 @@
  */
 import { create } from "zustand";
 
+import { useTicket } from "@/components/ticket/ticket-store";
 import type { Api } from "@/lib/api";
 import type { StreamState } from "@/lib/stream/reducer";
 import { useTerminal } from "@/lib/stream/store";
@@ -153,6 +154,7 @@ export function followAccount(
   let signals: Signals | null = null;
   let run = -1;
   let everything = false; // Or only the values.
+  let untold: readonly AccountFillOut[] = [];
 
   const follower = new Follower(
     async () => {
@@ -163,6 +165,7 @@ export function followAccount(
       const limit = ready ? FILLS_AFTER : FILLS_AT_FIRST;
       const outdated = () => stopped || run !== askedRun;
       try {
+        // The fills last: with an order gone from the list, the trades that filled it are known.
         const [portfolio, orders, latest] = await Promise.all([
           api.portfolio(simulationId),
           all ? api.openOrders(simulationId) : null,
@@ -186,10 +189,14 @@ export function followAccount(
           error: null,
           ...(current && { orders }),
         });
-        if (!current) request();
         const newest = held[0]?.trade_id ?? 0;
-        const traded = ready ? fills.filter((fill) => fill.trade_id > newest) : [];
-        if (traded.length > 0) onTraded(traded);
+        if (ready) untold = [...fills.filter((fill) => fill.trade_id > newest), ...untold];
+        if (!current) {
+          request(); // And then tell of the trades: until then what is left of the orders is old.
+        } else if (untold.length > 0) {
+          onTraded(untold);
+          untold = [];
+        }
       } catch (caught) {
         if (outdated()) return;
         const error = caught instanceof Error ? caught : new Error(String(caught));
@@ -213,8 +220,10 @@ export function followAccount(
     const last = signals;
     signals = readSignals(state);
     if (state.run !== run) {
+      if (run !== -1) useTicket.getState().startOver(simulationId);
       run = state.run;
       epoch += 1;
+      untold = [];
       useAccount.setState({ ...EMPTY, ready: !signals.active });
     }
     if (!signals.active) return;

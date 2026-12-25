@@ -246,6 +246,29 @@ describe("followAccount", () => {
     expect(useAccount.getState().orders).toHaveLength(2);
   });
 
+  it("tells of a trade once the orders it left are known too", async () => {
+    let answer: (orders: OpenOrderOut[]) => void = () => {};
+    const slow = {
+      ...api,
+      openOrders: () => new Promise<OpenOrderOut[]>((resolve) => (answer = resolve)),
+    } as Api;
+    stream(you({ orders_submitted: 1 }));
+    stop = followAccount(slow, "s1", onTraded);
+    answer([]);
+    await settle();
+    server.fills = [fill(1)];
+    stream(you({ orders_submitted: 1, fills: 1 }));
+    await settle();
+    changeOrders((orders) => [...orders, order(9)]); // Answered while the lists are on their way.
+    answer([]);
+    await settle();
+    expect(ids(useAccount.getState().fills)).toEqual([1]);
+    expect(onTraded).not.toHaveBeenCalled();
+    answer([order(9)]);
+    await settle();
+    expect(onTraded.mock.calls.map(([fills]) => ids(fills))).toEqual([[1]]);
+  });
+
   it("starts over with another run", async () => {
     server = { orders: [order(1)], fills: [fill(1)] };
     stream(you({ orders_submitted: 1, fills: 1 }));

@@ -17,6 +17,45 @@ export type Outcome =
   | { kind: "order"; request: Request; order: OrderOut; decimals: number }
   | { kind: "error"; problem: ErrorDescription };
 
+/** What the words need of an order: the exchange's answer to it, or what has become of it since. */
+type Settled = Pick<
+  OrderOut,
+  | "status"
+  | "reject_reason"
+  | "cancel_reason"
+  | "filled_quantity"
+  | "resting_quantity"
+  | "cancelled_quantity"
+> & { fills: readonly Pick<OrderOut["fills"][number], "trade_id" | "price" | "quantity">[] };
+
+/**
+ * ``order`` as it stands now. One that was left waiting in the book trades later, or is cancelled:
+ * without this the ticket would go on saying that it waits. ``orders`` are those still resting,
+ * and ``fills`` the visitor's, newest first.
+ */
+export function followOrder(
+  order: OrderOut,
+  orders: readonly OpenOrderOut[],
+  fills: readonly AccountFillOut[],
+): Settled {
+  const { order_id, resting_quantity, cancelled_quantity } = order;
+  if (resting_quantity === 0) return order;
+  const own = fills.filter((fill) => fill.order_id === order_id).toReversed();
+  const traded = own.reduce((sum, fill) => sum + fill.quantity, 0);
+  const filled = Math.max(order.filled_quantity, traded);
+  const waits = orders.some((entry) => entry.order_id === order_id);
+  if (waits && filled === order.filled_quantity) return order;
+  const left = order.filled_quantity + resting_quantity - filled;
+  return {
+    ...order,
+    status: left === 0 ? "filled" : waits ? "resting" : "cancelled",
+    filled_quantity: filled,
+    resting_quantity: waits ? left : 0,
+    cancelled_quantity: cancelled_quantity + (waits ? 0 : left),
+    fills: traded === filled ? own : order.fills,
+  };
+}
+
 export type OutcomeTone = "good" | "waiting" | "none" | "bad";
 
 export interface OutcomeText {
@@ -36,7 +75,7 @@ function atPrices(prices: readonly number[], decimals: number): string {
   return low === high ? ` at ${low}` : ` at ${low} to ${high}`;
 }
 
-function whyCancelled({ symbol, side, price, flatten }: Request, order: OrderOut, limit: string) {
+function whyCancelled({ symbol, side, price, flatten }: Request, order: Settled, limit: string) {
   switch (order.cancel_reason) {
     case "no_liquidity": {
       const others = side === "buy" ? "selling" : "buying";
@@ -54,7 +93,7 @@ function whyCancelled({ symbol, side, price, flatten }: Request, order: OrderOut
   }
 }
 
-export function describeOrder(request: Request, order: OrderOut, decimals: number): OutcomeText {
+export function describeOrder(request: Request, order: Settled, decimals: number): OutcomeText {
   const { symbol, side, price } = request;
   const done = side === "buy" ? "Bought" : "Sold";
   const asked = fmtInt(request.quantity);

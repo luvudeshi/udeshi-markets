@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, type FocusEvent } from "react";
+
 import { useAccount, type PendingOrder } from "@/components/account/account-store";
 import { Button } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
@@ -84,6 +86,29 @@ function Resting({ order, simulationId }: { order: OpenOrderOut; simulationId: s
   );
 }
 
+/** Keeps the keyboard in the list when the button it was on goes with its order: on the next
+ * order's, or on the heading after the last. */
+function useKeptFocus(orders: readonly OpenOrderOut[]) {
+  const list = useRef<HTMLElement>(null);
+  const at = useRef<number | null>(null);
+  const buttons = () => [...(list.current?.querySelectorAll("button") ?? [])];
+  useEffect(() => {
+    if (at.current === null || document.activeElement !== document.body) return;
+    const left = buttons();
+    const next = left[Math.min(at.current, left.length - 1)] ?? list.current?.querySelector("h3");
+    next?.focus({ preventScroll: true });
+  }, [orders]);
+  return {
+    ref: list,
+    onFocus: (event: FocusEvent) => {
+      at.current = buttons().indexOf(event.target as HTMLButtonElement);
+    },
+    onBlur: () => {
+      at.current = null; // Not called for what is taken out of the page.
+    },
+  };
+}
+
 /** The visitor's resting orders in every market, and those on their way. */
 export function OpenOrders({ simulationId }: { simulationId: string }) {
   const api = useApi();
@@ -91,11 +116,21 @@ export function OpenOrders({ simulationId }: { simulationId: string }) {
   const pending = useAccount((state) => state.pending);
   const ready = useAccount((state) => state.ready);
   const error = useAccount((state) => state.error);
+  const focus = useKeptFocus(orders);
   const none = orders.length === 0 && pending.length === 0;
   return (
-    <section data-testid="open-orders" aria-label="Your resting orders" className="flex flex-col">
-      <header className="flex h-7 items-center justify-between border-y border-line bg-raised px-2.5 touch:h-12">
-        <h3 className="font-medium">
+    <section
+      data-testid="open-orders"
+      aria-label="Your resting orders"
+      // Not a box of its own: its header sticks to the ticket's lower edge (below).
+      className="contents"
+      {...focus}
+    >
+      {/* While there are any it stays in view, however far down the list is. */}
+      <header
+        className={`flex h-7 shrink-0 items-center justify-between border-y border-line bg-raised px-2.5 touch:static touch:h-12 ${none ? "" : "sticky bottom-0 z-10"}`}
+      >
+        <h3 tabIndex={-1} className="font-medium outline-none">
           Your orders{" "}
           <span className="num text-2xs font-normal text-muted">
             {ready && orders.length > 0 ? orders.length : ""}

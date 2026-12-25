@@ -6,9 +6,15 @@ import { useToasts } from "@/components/ui/toast";
 import { ApiError, type Api } from "@/lib/api";
 import { candleKey } from "@/lib/stream/candles";
 import { useTerminal } from "@/lib/stream/store";
-import type { AccountFillOut, OrderIn, OrderOut } from "@/lib/types";
+import type { AccountFillOut, OpenOrderOut, OrderIn, OrderOut } from "@/lib/types";
 
-import { describeOrder, describePassive, describeRefusal, type Request } from "./outcome";
+import {
+  describeOrder,
+  describePassive,
+  describeRefusal,
+  followOrder,
+  type Request,
+} from "./outcome";
 import {
   draftKey,
   draftOf,
@@ -74,6 +80,18 @@ describe("the draft", () => {
     expect(orderFrom(draft(), 100.2)?.price).toBe(99);
     useTicket.getState().edit(KEY, { type: "market" });
     expect(orderFrom(draft(), null)).toEqual({ side: "buy", type: "market", quantity: 10 });
+  });
+
+  it("keeps the quantity but no price or outcome when the simulation starts over", () => {
+    const other = draftKey("s2", "ACME");
+    for (const market of [KEY, other]) {
+      useTicket.getState().edit(market, { price: "99", quantity: "7" });
+      useTicket.getState().report(market, {} as never);
+    }
+    useTicket.getState().startOver("s1");
+    expect(draft()).toMatchObject({ price: "", quantity: "7" });
+    expect(draft(other).price).toBe("99");
+    expect(Object.keys(useTicket.getState().outcomes)).toEqual([other]);
   });
 
   it("sends nothing that is not a number", () => {
@@ -186,6 +204,37 @@ describe("what happened, in words", () => {
   });
 });
 
+describe("an order left in the book", () => {
+  const request: Request = { symbol: "ACME", side: "buy", price: 100, quantity: 10 };
+  const sent = answer({
+    order_id: 7,
+    status: "resting",
+    filled_quantity: 4,
+    resting_quantity: 6,
+    fills: [fillAt(99.9, 4)],
+  });
+  const waiting = [{ order_id: 7 } as OpenOrderOut];
+  const fill = (trade_id: number, price: number, quantity: number) =>
+    ({ trade_id, order_id: 7, price, quantity }) as AccountFillOut;
+  const title = (orders: OpenOrderOut[], fills: AccountFillOut[]) =>
+    describeOrder(request, followOrder(sent, orders, fills), 2).title;
+
+  it("is described as it stands now", () => {
+    const [first, second] = [fill(1, 99.9, 4), fill(2, 100, 2)];
+    expect(followOrder(sent, waiting, [first])).toBe(sent);
+    expect(title(waiting, [second, first])).toBe(
+      "Bought 6 of 10 ACME at 99.90 to 100.00, 4 waiting in the book",
+    );
+    expect(title([], [fill(3, 100, 4), second, first])).toBe("Bought 10 ACME at 99.90 to 100.00");
+    expect(title([], [second, first])).toBe("Bought 6 of 10 ACME at 99.90 to 100.00, 4 cancelled");
+  });
+
+  it("does not lose what the answer said while the fills are still to be fetched", () => {
+    expect(followOrder(sent, waiting, [])).toBe(sent);
+    expect(followOrder(sent, [], [])).toMatchObject({ filled_quantity: 4, cancelled_quantity: 6 });
+  });
+});
+
 describe("trading", () => {
   const order: OrderIn = { side: "buy", type: "limit", price: 100, quantity: 5 };
   // Another for each test: what one of them sent last is not a repetition in the next.
@@ -202,6 +251,7 @@ describe("trading", () => {
   } as unknown as Api;
   const flush = () => vi.advanceTimersByTimeAsync(0);
   let hide: () => void = () => {};
+  let visible = true;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -221,7 +271,8 @@ describe("trading", () => {
       status: { state: "running", time_seconds: 3, warming: false } as never,
       markets: { ACME: { symbol: "ACME", market: { tick_size: 0.01 } } } as never,
     });
-    hide = ticketShown();
+    hide = ticketShown(() => visible);
+    visible = true;
   });
   afterEach(() => {
     hide();
@@ -280,14 +331,35 @@ describe("trading", () => {
   });
 
   it("says the outcome in a toast when no ticket is on screen", async () => {
-    hide();
+    visible = false;
     void sendOrder(api, market, "ACME", order);
     respond[0]!.resolve(answer({ filled_quantity: 5, fills: [fillAt(100, 5)] }));
     await flush();
     expect(useToasts.getState().items).toMatchObject([
       { title: "Bought 5 ACME at 100.00", tone: "success" },
     ]);
-    hide = ticketShown();
+  });
+
+  it("drops an answer about a run that has been started over", async () => {
+    void sendOrder(api, market, "ACME", order);
+    useTerminal.setState({ run: useTerminal.getState().run + 1 });
+    respond[0]!.resolve(answer({ order_id: 8, status: "resting", resting_quantity: 5 }));
+    await flush();
+    expect(useAccount.getState()).toMatchObject({ orders: [], pending: [] });
+    expect(useTicket.getState().outcomes[key()]).toBeUndefined();
+  });
+
+  it("does not cancel another simulation's order of the same number", async () => {
+    let cancelled: (value: unknown) => void = () => {};
+    const slow = {
+      cancelOrder: () => new Promise((resolve) => (cancelled = resolve)),
+    } as unknown as Api;
+    useAccount.setState({ orders: [{ order_id: 1, symbol: "ACME" }] as never });
+    void cancelOrder(slow, market, "ACME", 1);
+    useTerminal.setState({ simulationId: "another" });
+    cancelled({});
+    await flush();
+    expect(useAccount.getState().orders).toHaveLength(1);
   });
 
   it("puts a level on the ticket, and sends it only with one-click on", () => {

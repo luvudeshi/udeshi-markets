@@ -8,6 +8,7 @@ import { useControls } from "@/components/controls/controls-store";
 import { Button, Segmented, TextInput } from "@/components/ui/controls";
 import { prefersReducedMotion } from "@/components/ui/motion";
 import { Empty } from "@/components/ui/Panel";
+import { useRoving } from "@/components/ui/roving";
 import { useApi } from "@/lib/api-context";
 import { decimalsOf, fmtInt, fmtNumber } from "@/lib/format";
 import { useTerminal } from "@/lib/stream/store";
@@ -38,6 +39,17 @@ const QUICK_QUANTITIES = [10, 50, 100, 500] as const;
 /** Steps of an arrow key with Shift held. */
 const BIG_STEP = 10;
 
+/** Whether the first lines of ``place`` can be seen: in the window, not scrolled out of its panel,
+ * and with nothing over it. */
+function seen(place: HTMLElement | null): boolean {
+  if (place === null) return false;
+  const { left, top } = place.getBoundingClientRect();
+  const [x, y] = [left + 12, top + 30];
+  const view = window.visualViewport; // Without what a phone's keyboard covers.
+  if (view !== null && y > view.offsetTop + view.height) return false;
+  return place.contains(document.elementFromPoint(x, y));
+}
+
 /** What the order would do, for somebody who has not sent one before. */
 function explain({ side, type, timeInForce }: Draft, price: string | null): string {
   const verb = side === "buy" ? "Buys" : "Sells";
@@ -49,14 +61,18 @@ function explain({ side, type, timeInForce }: Draft, price: string | null): stri
   return `${verb} at ${limit} or better. What does not trade at once ${rest}.`;
 }
 
+const SIDES: readonly Side[] = ["buy", "sell"];
+
 function SideToggle({ side, onChange }: { side: Side; onChange: (side: Side) => void }) {
+  const roving = useRoving({ keys: SIDES, current: side });
   return (
     <div
       role="radiogroup"
       aria-label="Side"
       className="grid w-24 grow grid-cols-2 gap-1 touch:w-full touch:shrink-0"
+      {...roving.group}
     >
-      {(["buy", "sell"] as const).map((option) => {
+      {SIDES.map((option) => {
         const selected = option === side;
         return (
           <Button
@@ -66,6 +82,7 @@ function SideToggle({ side, onChange }: { side: Side; onChange: (side: Side) => 
             tone={selected ? (option === "buy" ? "bid" : "ask") : "default"}
             className={`h-5.5 ${selected ? "" : "text-muted"}`}
             onClick={() => onChange(option)}
+            {...roving.item(option)}
           >
             {option === "buy" ? "Buy" : "Sell"}
           </Button>
@@ -111,6 +128,9 @@ function TicketForm({ simulationId, symbol }: { simulationId: string; symbol: st
     // Pressed twice in a row it is one order, though a price that follows may differ by then.
     void sendOrder(api, simulationId, symbol, sent, JSON.stringify(draft));
   };
+
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => ticketShown(() => seen(place.current)), []);
 
   // A level picked in the book arrives: the price lights up, and the quantity is ready to be
   // typed over or sent with Enter. (Not with a finger: that would bring up the keyboard.)
@@ -284,7 +304,8 @@ function TicketForm({ simulationId, symbol }: { simulationId: string; symbol: st
         <Button
           type="submit"
           tone={side === "buy" ? "bid" : "ask"}
-          className="h-8 w-full text-figure"
+          className={`h-8 w-full text-figure ${sending ? "animate-pulse" : ""}`}
+          aria-busy={sending}
           disabled={order === null || closed !== null || refused}
           onPointerDown={() => (pressed.current = order)}
           onClick={(event) => {
@@ -308,25 +329,30 @@ function TicketForm({ simulationId, symbol }: { simulationId: string; symbol: st
           )}
         </Button>
       </div>
-      {refused ? (
-        <div role="status" className="flex items-center justify-between gap-2 text-data text-muted">
-          <span>This market is somebody else&apos;s: you can watch it, not trade in it.</span>
-          <Button onClick={() => useControls.getState().openDialog()}>Open my own</Button>
-        </div>
-      ) : closed !== null ? (
-        <p role="status" data-testid="ticket-closed" className="text-data text-accent">
-          {closed}
-        </p>
-      ) : outcome !== undefined ? (
-        <div className={sending ? "opacity-50" : ""}>
-          <TicketResult outcome={outcome} tick={String(tick)} />
-        </div>
-      ) : (
-        <p className="text-2xs text-muted" data-testid="ticket-note">
-          {explain(draft, shownPrice)}
-          {paused && " Paused: the others react once you resume."}
-        </p>
-      )}
+      <div ref={place} className="min-h-8">
+        {refused ? (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 text-data text-muted"
+          >
+            <span>This market is somebody else&apos;s: you can watch it, not trade in it.</span>
+            <Button onClick={() => useControls.getState().openDialog()}>Open my own</Button>
+          </div>
+        ) : closed !== null ? (
+          <p role="status" data-testid="ticket-closed" className="text-data text-accent">
+            {closed}
+          </p>
+        ) : outcome !== undefined ? (
+          <div className={sending ? "opacity-50" : ""}>
+            <TicketResult outcome={outcome} tick={String(tick)} />
+          </div>
+        ) : (
+          <p className="text-2xs text-muted" data-testid="ticket-note">
+            {explain(draft, shownPrice)}
+            {paused && " Paused: the others react once you resume."}
+          </p>
+        )}
+      </div>
     </form>
   );
 }
@@ -347,7 +373,6 @@ export function OrderTicket() {
     decimalsOf((symbol === null ? undefined : state.markets[symbol]?.market.tick_size) ?? 0.01),
   );
   const closed = useTerminal((state) => whyClosed(state.status, state.closed) !== null);
-  useEffect(ticketShown, []);
 
   if (simulationId === null || symbol === null) return <Empty>No market selected</Empty>;
   return (

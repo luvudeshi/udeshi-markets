@@ -78,7 +78,8 @@ zooms the page into smaller ones): the `touch:` variant in `globals.css`.
   * the side the pointer is over holds its prices until 0.8 s after the pointer last moved
     (`useHeldBook.ts`): each row keeps its price, with a dash once nothing is left there. The
     other side and the best prices in the middle stay live;
-  * what counts is the price in the row when the button went down.
+  * what counts is the price in the row when the button went down. It stays there until the
+    button is let go, and a press dragged out of the book is none.
 * **One-click trading** sends at once what would otherwise fill in the ticket. It is off at every
   visit. While it is on, the book has an amber bar that says so, with the quantity. Where the
   levels on screen may be old (another market was just selected, or the stream is lost), a press
@@ -87,8 +88,9 @@ zooms the page into smaller ones): the `touch:` variant in `globals.css`.
   then as the exchange answered. The same order is not sent again while it is under way or within
   0.4 s of the last press (a double click, Enter held down). A different one is, meanwhile.
 * **What happened is said in words** (`outcome.ts`): "Bought 40 of 100 ACME at 103.10 to 103.14,
-  60 cancelled", and why. That is under the button, or in a toast where the ticket is not in
-  view. Resting orders that trade later are announced in a toast.
+  60 cancelled", and why. That is under the button, or in a toast where that place is not in
+  sight. It keeps up with an order left in the book as that trades or is cancelled, and a reset
+  clears it. Resting orders that trade later are announced in a toast.
 * **The account is not polled** (`account-store.ts`). The stream says when to fetch it: a trade
   with the user's id in it, or a change in their row of the leaderboard (at most once a second).
   Trades and orders fetch everything; a move of the marks fetches the portfolio, and only while
@@ -183,7 +185,6 @@ flowchart LR
     says what failed.
   * Polling is fixed, adaptive (an experiment list polls every second while something runs,
     then every 5 s), or off.
-
 * **While paused, panels follow events, not a timer.** `useMoment()` is `"live"` while the
   simulation runs, and panels then poll. Otherwise it is a value that changes whenever what
   the REST endpoints report can have changed: a snapshot, a step that moved the clock, or a
@@ -274,7 +275,6 @@ at a time: they share one backend, and the terminal opens the most recent simula
 
   Text is at least 5.3:1 against a panel (`text` 14.8:1, `muted` 7.7:1, `faint` 5.3:1), and
   input outlines 3.3:1. `rule` is for lines and dots only.
-
 * **Type.** IBM Plex Sans for text, IBM Plex Mono with tabular figures for every number.
   Numbers are right-aligned and use the instrument's tick decimals. Four sizes: 11 px labels
   and notes, 12 px data, 13 px figures, and 18 px for the midprice, the largest number on
