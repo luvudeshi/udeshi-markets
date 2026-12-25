@@ -192,6 +192,8 @@ commit `e327a8e`. Network bytes were counted by a TCP proxy between the browser 
   stream, about 7.0 kB/s at 10x, where it was 30.9.
 * Busy shares depend on what else the machine does. A second pair of runs, minutes later under
   more load, gave 60% → 40% at 10x and 71% → 53% at 100x.
+* The stream's status has gained fields since (warm-up, achieved speed, viewers).
+  [api.md](api.md#compact-format) has the stream's current figures.
 * Hidden for 30 s, a tab at 10x went from 22.4 kB/s of stream and 72.7 kB/s of REST to nothing.
 
 **Loading**, with a market already running (medians of three loads, same machine and throttle;
