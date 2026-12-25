@@ -15,18 +15,25 @@ export interface Opening {
   id: string;
   /** The first run of it that counts (`run` in the stream): a replay starts another. */
   run: number;
-  /** What there is to see in it, if it is a preset. */
-  watch: string | null;
 }
 
 /** A market the visitor asked for that the server no longer has. */
 export interface Lost {
   /** What it was made from, if that is known: enough to open it again, the same. */
   request: SimulationCreate | null;
+  /** It was this visitor's own. */
+  mine: boolean;
+}
+
+/** What there is to see in a market, said beside it until it is put away. */
+export interface Hint {
+  id: string;
+  text: string;
 }
 
 interface MarketsStore {
   opening: Opening | null;
+  hint: Hint | null;
   lost: Lost | null;
   /** The market this visitor is deleting: its end is no news to them. */
   deleting: string | null;
@@ -38,6 +45,7 @@ interface MarketsStore {
 
 export const useMarkets = create<MarketsStore>()(() => ({
   opening: null,
+  hint: null,
   lost: null,
   deleting: null,
   read: null,
@@ -49,14 +57,25 @@ export function marketsChanged(): void {
 }
 
 /** Creates a market, shows it and, unless told not to, starts it. Throws the API's error; one
- * that was created but not started is on screen then, ready to be started again. */
+ * that was created but not started is on screen then, ready to be started again. A visitor who
+ * went elsewhere while it was being created stays there, and the server is rid of it. */
 export async function openMarket(
   api: Api,
   request: SimulationCreate,
   { start = true, watch = null }: { start?: boolean; watch?: string | null } = {},
 ): Promise<void> {
+  const from = useTerminal.getState().simulationId;
   const { id } = await api.createSimulation(request);
-  useMarkets.setState({ lost: null, opening: start ? { id, run: 0, watch } : null });
+  if (useTerminal.getState().simulationId !== from) {
+    forgetOwned(await api.deleteSimulation(id).then(() => id));
+    marketsChanged();
+    return;
+  }
+  useMarkets.setState({
+    lost: null,
+    opening: start ? { id, run: 0 } : null,
+    hint: watch === null ? null : { id, text: watch },
+  });
   useTerminal.getState().setSimulation(id);
   marketsChanged();
   if (start) await startOpening(api, id);
@@ -95,8 +114,14 @@ export async function openDefault(api: Api): Promise<void> {
 /** Runs the market on screen again from its beginning: the same seed makes the same market. */
 export async function runAgain(api: Api, id: string): Promise<void> {
   const { run } = useTerminal.getState();
-  await api.lifecycle(id, "reset");
-  useMarkets.setState({ opening: { id, run: run + 1, watch: null } });
+  // Before the stream says that it has been reset: no moment of empty panels in between.
+  useMarkets.setState({ opening: { id, run: run + 1 } });
+  try {
+    await api.lifecycle(id, "reset");
+  } catch (error) {
+    useMarkets.setState({ opening: null });
+    throw error;
+  }
   await startOpening(api, id);
 }
 
@@ -148,7 +173,7 @@ export function lose(id: string): Lost {
   const details = useSimulations.getState().details[id];
   const known = details === undefined ? null : requestOf(details);
   marketsChanged();
-  return { request: owned?.request ?? known };
+  return { request: owned?.request ?? known, mine: owned !== undefined };
 }
 
 /** To the start screen, leaving the market on screen running. */

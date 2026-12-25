@@ -112,6 +112,7 @@ test("a visitor meets nobody else's market unasked, but may watch one", async ({
   await expect(page.getByTestId("start")).toBeVisible();
   const row = page.getByTestId("running-market");
   await expect(row).toContainText("Theirs");
+  await expect(row).toContainText("nobody watching"); // It runs on: this server rests nothing.
   await row.click();
   await live(page);
   expect(shown(page)).toBe(id);
@@ -170,6 +171,76 @@ test("while the server wakes, a market can be asked for, and then opens", async 
   await live(page);
   await expect(page.getByTestId("sim-state")).toHaveText("running");
   expect(await simulations(request)).toHaveLength(1);
+});
+
+test("a market asked for from a sleeping server is waited for, or left", async ({ page }) => {
+  await page.route(/\/api\//, () => {}); // Never answered.
+  await page.routeWebSocket(/\/stream/, () => {});
+  await page.goto("/?sim=0123456789ab");
+  const card = page.getByTestId("stage-waking");
+  await expect(card).toContainText("This market opens by itself, if the server still has it");
+  await expect(card).toContainText(/[4-9] s/);
+  await card.getByRole("button", { name: "Go to the start screen" }).click();
+  // The same wait, not another one.
+  await expect(page.getByTestId("start").getByTestId("waking")).toContainText(/([4-9]|1\d) s/, {
+    timeout: 3_000,
+  });
+});
+
+test("one press opens one market, even if the server falls silent meanwhile", async ({ page }) => {
+  let created = 0;
+  let silent = false;
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`${API_URL}/api/simulations`, async (route) => {
+    if (route.request().method() === "POST") {
+      created += 1;
+      silent = true;
+      await answered;
+      await route.continue();
+    } else if (silent) await route.abort("connectionrefused");
+    else await route.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("preset").first()).toBeVisible();
+  await page.getByTestId("quick-start").click();
+  await expect(page.getByTestId("waking")).toBeVisible(); // Its lists are refused.
+  silent = false;
+  await expect(page.getByTestId("waking")).toBeHidden();
+  await page.waitForTimeout(500);
+  expect(created).toBe(1);
+  answer();
+  await expect(page.getByTestId("sim-state")).toHaveText("running");
+  expect(created).toBe(1);
+});
+
+test("what to look at in a preset stays until it is put away", async ({ page, request }) => {
+  const [liquid] = await getJson<PresetOut[]>(request, "/api/presets");
+  await page.goto("/");
+  await page.getByTestId("quick-start").click();
+  await expect(page.getByTestId("stage")).toHaveCount(0);
+  const hint = page.getByTestId("hint");
+  await expect(hint).toContainText(liquid!.watch);
+  await page.setViewportSize({ width: 375, height: 667 });
+  const text = hint.locator("p");
+  const folded = (await text.boundingBox())!.height;
+  await hint.getByRole("button", { name: "More" }).click();
+  expect((await text.boundingBox())!.height).toBeGreaterThan(folded);
+  await hint.getByRole("button", { name: "Put away" }).click();
+  await expect(hint).toHaveCount(0);
+
+  // A market that was only set up is listed on the start screen too.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByTestId("new-simulation").click();
+  await page.getByLabel("Start from").selectOption("Thin market");
+  await page.getByLabel("Name", { exact: true }).fill("For later");
+  await expect(page.getByLabel("Start from")).toHaveValue("thin"); // Renamed, but still that.
+  await page.locator("[name=startNow]").uncheck();
+  await page.getByTestId("sim-create").click();
+  await expect(page.getByTestId("sim-start")).toBeEnabled();
+  await page.getByRole("link", { name: "Terminal" }).click();
+  const later = page.getByTestId("own-market").filter({ hasText: "For later" });
+  await expect(later).toContainText("not started yet");
 });
 
 test("a warm-up shows its progress, and then the whole market", async ({ page, request }) => {
@@ -237,7 +308,7 @@ test("a market that disappears says so, stops asking, and can be replayed", asyn
   await page.goto("about:blank");
   await request.delete(`${API_URL}/api/simulations/${replay!.id}`);
   await page.goto("/");
-  await expect(page.getByTestId("lost-notice")).toContainText("is gone");
+  await expect(page.getByTestId("lost-notice")).toContainText("Your last market is gone");
   await expect(page).toHaveURL("/");
   await page.getByTestId("replay-lost").click();
   await live(page);
@@ -263,9 +334,18 @@ test("a finished market can be run again, or with another seed", async ({ page, 
   await lifecycle(request, id, "start");
   await lifecycle(request, id, "pause");
   await step(request, id, 50_000);
+  await page.goto("/"); // As its own visitor would, so that the tour could be offered.
+  await page.evaluate((own) => {
+    localStorage.setItem("udeshi:markets", JSON.stringify([{ id: own, key: "k", request: {} }]));
+  }, id);
   await page.goto(latestMarket());
   const card = page.getByTestId("ended");
   await expect(card).toBeVisible();
+  await page.getByTestId("read-result").click();
+  await expect(page.getByTestId("session-banner")).toContainText("Closed at");
+  await page.waitForTimeout(6_500);
+  await expect(page.getByTestId("tour-offer")).toHaveCount(0); // Nothing moves in it.
+  await page.reload();
   const digest = async (of: string) =>
     (await getJson<SimulationOut>(request, `/api/simulations/${of}`)).summary.digest;
   const first = await digest(id);
@@ -317,8 +397,18 @@ test("a slower speed than asked for, and other viewers, are shown", async ({ pag
     });
   });
   await page.goto(latestMarket());
-  await expect(page.getByTestId("achieved-speed")).toHaveText("38× of 100×");
-  await expect(page.getByTestId("viewers")).toContainText("3");
+  const speed = page.getByTestId("achieved-speed");
+  const viewers = page.getByTestId("viewers");
+  await expect(speed).toHaveText("38× of 100×");
+  await expect(viewers).toContainText("3");
+  // The bar has room for both on a laptop too.
+  for (const width of [1280, 1360, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(speed).toBeInViewport({ ratio: 1 });
+    const [left, right] = [(await speed.boundingBox())!, (await viewers.boundingBox())!];
+    expect(left.x + left.width).toBeLessThan(right.x);
+    await expect(page.getByTestId("sim-menu")).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test("storage that is refused costs nothing but the memory of it", async ({ page }) => {

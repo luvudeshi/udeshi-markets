@@ -1,20 +1,21 @@
 import { useEffect, useState } from "react";
 
-/** Whole seconds since ``active`` became true (since the page was opened, if it was then), and
- * 0 while it is not. */
-export function useElapsed(active: boolean): number {
+/** Whole seconds since ``active`` became true, and 0 while it is not. ``began`` says when that
+ * was (`performance.now()`), if it was not just now. */
+export function useElapsed(active: boolean, began: () => number = () => performance.now()): number {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     if (!active) return;
-    // What the page was opened with has been waited for since then.
-    const began = performance.now() < 5_000 ? 0 : performance.now();
-    const update = () => setSeconds(Math.floor((performance.now() - began) / 1_000));
+    const start = began();
+    const update = () => setSeconds(Math.floor((performance.now() - start) / 1_000));
     update();
     const timer = setInterval(update, 1_000);
     return () => {
       clearInterval(timer);
       setSeconds(0);
     };
+    // ``began`` is asked once, when the wait begins.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
   return seconds;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { useControls } from "@/components/controls/controls-store";
 import { Button } from "@/components/ui/controls";
@@ -16,6 +16,7 @@ import { useTerminal } from "@/lib/stream/store";
 import type { PresetOut, SimulationOut } from "@/lib/types";
 
 import { DepthArt } from "./DepthArt";
+import { heard, silentSince } from "./silence";
 import { useElapsed } from "./useElapsed";
 import { PATIENCE_MS } from "./useStage";
 import { Waking } from "./Waking";
@@ -30,17 +31,20 @@ const FIRST = "first";
 /** The markets one can step into: the visitor's own that are not over, then other people's that
  * are open, the most watched first. */
 function openMarkets(list: readonly SimulationOut[], owned: ReadonlySet<string>) {
-  const going = list.filter((item) => item.state === "running" || item.state === "paused");
-  const mine = going.filter((item) => owned.has(item.id)).reverse();
-  const others = going
+  const mine = list
+    .filter((item) => owned.has(item.id) && ["created", "running", "paused"].includes(item.state))
+    .reverse();
+  const others = list
     .filter((item) => !owned.has(item.id) && item.state === "running" && !item.warming)
     .sort((a, b) => b.viewers - a.viewers);
   return { mine: mine.slice(0, OFFERED), others: others.slice(0, OFFERED) };
 }
 
 function audience(item: SimulationOut): string {
+  if (item.state === "created") return "not started yet";
   if (item.state === "paused") return "paused";
-  if (item.viewers === 0) return "resting until somebody looks";
+  if (item.idle) return "resting until somebody looks";
+  if (item.viewers === 0) return "nobody watching";
   return item.viewers === 1 ? "1 person watching" : `${item.viewers} people watching`;
 }
 
@@ -55,7 +59,7 @@ function MarketRow({ item, mine }: { item: SimulationOut; mine: boolean }) {
       >
         <span
           aria-hidden="true"
-          className={`size-1.5 shrink-0 rounded-full ${item.viewers > 0 && item.state === "running" ? "bg-bid" : "bg-rule"}`}
+          className={`size-1.5 shrink-0 rounded-full ${item.state === "running" && !item.idle ? "bg-bid" : "bg-rule"}`}
         />
         <span className="min-w-0 flex-1">
           <span className="font-medium">{nameOf(item)}</span>{" "}
@@ -71,7 +75,7 @@ function MarketRow({ item, mine }: { item: SimulationOut; mine: boolean }) {
 
 function Rows({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 flex-1">
+    <div>
       <h3 className="label-caps mb-2">{title}</h3>
       <ul className="divide-y divide-line border border-line bg-panel">{children}</ul>
     </div>
@@ -144,9 +148,14 @@ export function StartScreen() {
   const list = usePoll("start", () => loadSimulations(api, version), POLL_MS, version);
   const awake = list.data !== undefined && list.error === null;
   const presets = usePoll("presets", () => loadPresets(api), null, String(awake));
-  const seconds = useElapsed(!awake);
+  const seconds = useElapsed(!awake, silentSince);
+  useEffect(() => {
+    if (awake) heard();
+  }, [awake]);
   const waking = !awake && seconds * 1_000 >= PATIENCE_MS;
 
+  /** One request to open a market at a time, even if the server falls silent and comes back. */
+  const opening = useRef(false);
   const ready = awake && (wanted === "lost" || presets.data !== undefined);
   /** Resolves to what went wrong, if that is for this screen to say. */
   const open = useEffectEvent(async (what: string): Promise<ErrorDescription | null> => {
@@ -165,15 +174,17 @@ export function StartScreen() {
     return null;
   });
   useEffect(() => {
-    if (wanted === null || !ready) return;
+    if (wanted === null || !ready || opening.current) return;
+    opening.current = true;
     void open(wanted).then((failure) => {
+      opening.current = false;
       setProblem(failure);
       setWanted(null);
     });
   }, [wanted, ready]);
 
   const choose = (what: string) => {
-    if (wanted !== null && ready) return; // It is being opened.
+    if (opening.current) return;
     setProblem(null);
     setWanted(what);
   };
@@ -234,7 +245,11 @@ export function StartScreen() {
             className="flex flex-wrap items-center gap-x-4 gap-y-2 border-l-2 border-accent bg-panel py-2.5 pr-3 pl-3.5"
           >
             <p className="min-w-0 flex-1 basis-64">
-              <span className="font-medium">The market you were looking for is gone.</span>{" "}
+              <span className="font-medium">
+                {lost.mine
+                  ? "Your last market is gone."
+                  : "The market you were looking for is gone."}
+              </span>{" "}
               <span className="text-muted">
                 The server keeps only a few, and none through a restart.
               </span>
@@ -247,23 +262,12 @@ export function StartScreen() {
           </div>
         )}
 
-        {(mine.length > 0 || others.length > 0) && (
-          <div className="flex gap-5 max-md:flex-col">
-            {mine.length > 0 && (
-              <Rows title={mine.length === 1 ? "Your market" : "Your markets"}>
-                {mine.map((item) => (
-                  <MarketRow key={item.id} item={item} mine />
-                ))}
-              </Rows>
-            )}
-            {others.length > 0 && (
-              <Rows title="Watch a running market">
-                {others.map((item) => (
-                  <MarketRow key={item.id} item={item} mine={false} />
-                ))}
-              </Rows>
-            )}
-          </div>
+        {mine.length > 0 && (
+          <Rows title={mine.length === 1 ? "Your market" : "Your markets"}>
+            {mine.map((item) => (
+              <MarketRow key={item.id} item={item} mine />
+            ))}
+          </Rows>
         )}
 
         <div>
@@ -292,6 +296,15 @@ export function StartScreen() {
               ))}
           </div>
         </div>
+
+        {/* Below the choices: other people's markets come and go while one is being made. */}
+        {others.length > 0 && (
+          <Rows title="Or watch one that is running">
+            {others.map((item) => (
+              <MarketRow key={item.id} item={item} mine={false} />
+            ))}
+          </Rows>
+        )}
 
         <p className="flex flex-wrap items-center gap-x-6 text-muted *:inline-flex *:items-center *:underline-offset-4 *:hover:text-text *:hover:underline touch:*:min-h-11">
           <button

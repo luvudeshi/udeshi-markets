@@ -37,7 +37,9 @@ export function Tour({ ready }: { ready: boolean }) {
   const watching = useWatching();
   const mine = useOwned((state) => state.markets);
   const id = useTerminal((state) => state.simulationId);
-  const live = useTerminal((state) => state.connection === "live" && state.status !== null);
+  const live = useTerminal(
+    (state) => state.connection === "live" && state.status?.state === "running",
+  );
   const own = watching || mine.some((market) => market.id === id);
   const invite = ready && live && own;
 

@@ -47,7 +47,42 @@ export function SessionBanner() {
   if (kind === "refused") return <Refused />;
   if (kind === "lost") return <Lost />;
   if (kind === "ended") return run === null || run === read ? <Ended /> : null;
-  return watching && !gone ? <Watching /> : null;
+  if (gone) return null;
+  return watching ? <Watching /> : <Hint />;
+}
+
+/** What there is to see in a preset. Its opening takes a second or two, too short to read it
+ * there. On a phone it starts as two lines. */
+function Hint() {
+  const text = useMarkets((state) => state.hint?.text ?? null);
+  const shown =
+    useTerminal((state) => state.simulationId) === useMarkets((state) => state.hint?.id);
+  const [whole, setWhole] = useState(false);
+  if (text === null || !shown) return null;
+  return (
+    <div
+      data-testid="hint"
+      className="flex min-h-8 shrink-0 items-center gap-2 border-b border-line bg-raised py-1 pl-3 starting:hidden"
+    >
+      <p className={`min-w-0 flex-1 leading-relaxed ${whole ? "" : "max-md:line-clamp-2"}`}>
+        <span className="font-medium">What to look at.</span>{" "}
+        <span className="text-muted">{text}</span>
+      </p>
+      {!whole && (
+        <Button tone="ghost" className="md:hidden" onClick={() => setWhole(true)}>
+          More
+        </Button>
+      )}
+      <button
+        type="button"
+        aria-label="Put away what to look at"
+        onClick={() => useMarkets.setState({ hint: null })}
+        className="flex h-6 w-8 shrink-0 items-center justify-center text-muted hover:text-text touch:size-11"
+      >
+        ✕
+      </button>
+    </div>
+  );
 }
 
 function Refused() {

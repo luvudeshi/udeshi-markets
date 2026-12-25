@@ -236,7 +236,7 @@ export function SimulationControls() {
         format={fmtSpeed}
         disabled={state === undefined}
       />
-      <AchievedSpeed className={narrow ? "" : "max-2xl:hidden"} />
+      <AchievedSpeed className={narrow ? "" : "max-xl:hidden"} />
     </div>
   );
 

@@ -15,7 +15,7 @@ export const STEPS: readonly Step[] = [
     panel: "orderbook",
     view: "book",
     title: "Everything happens in this book",
-    text: "Each row is a price somebody is willing to pay (green) or to take (red), and how many shares they want. When two sides agree on a price, they trade and the row shrinks.",
+    text: "Each row is a price somebody is willing to pay (green) or to take (red), and for how many shares. When two sides agree on a price, they trade and the row shrinks.",
     hands: {
       selector: "[role=button], button",
       text: "Pick a price here to put it in your own order.",

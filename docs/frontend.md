@@ -62,8 +62,11 @@ the other.
 * **The address follows the terminal.** Another market is a new entry in the browser's history,
   another symbol replaces the current one, and the first symbol is left out. Back and Forward
   work, and *Share* copies the address (or opens the system's sheet on a touch screen).
-* **The start screen** offers the first preset as one button, the other presets with the API's
-  measured summaries, the visitor's own markets, and up to three running ones to watch.
+* **The start screen** offers the first preset as one button, the visitor's own markets, the other
+  presets with the API's measured summaries, and up to three running ones to watch. Those come
+  last, as they come and go, and must not move a choice from under the pointer.
+* **What to look at.** A preset's `watch` text stays in a strip above its market until it is put
+  away. On a phone it starts as two lines.
 * **`src/lib/markets.ts` opens, replays and deletes markets.** `openPreset`, `openMarket`,
   `openLike` (the same configuration with changes, such as another seed), `runAgain` and
   `deleteMarket` keep the lists, the address and the cards below in step.
@@ -82,15 +85,16 @@ it are dimmed and inert:
 | Card | When |
 | --- | --- |
 | Opening | The market warms up (`warming`), with its simulated time as progress. The panels appear once, full. |
-| Waking | The server has not answered for 1.2 s: it is probably asleep. Only the elapsed time is shown, as nobody knows how much is left. After 90 s it says that the exchange is not answering, and keeps trying. On the start screen a market can be chosen meanwhile, and opens when the server answers. |
+| Waking | The server has not answered for 1.2 s: it is probably asleep. Only the elapsed time is shown, as nobody knows how much is left. The count goes on from the card to the start screen (`silence.ts`). After 90 s it says that the exchange is not answering, and keeps trying. On the start screen a market can be chosen meanwhile, and opens when the server answers. |
 | Gone | The market was deleted, evicted or lost in a restart (close code 4404 or a `closed` message). Its last data stays behind the card. A new market, a replay from the same request, and the start screen are one click away. If there is no data to show, the start screen says it. |
 | Ended | The run completed: its result, *Run it again* (same seed), *New seed*, or look around, which leaves a strip with the same choices. |
 
 A dropped connection gets a strip after 4 s. The bar shows how many people watch when it is more
-than one, and the speed achieved when it is under 85% of the one asked for ("38× of 100×").
+than one, and the speed achieved when it is under 85% of the one asked for ("38× of 100×"). From
+1024 to 1279 px the bar has no room for that; narrower, it is in the menu, beside the speed.
 
 **The tour** (`components/tour/`) is five cards beside the panels they describe (`steps.ts`). It is
-offered once, 6 s after a visitor's own or a watched market is live, and stays in the menu. A step
+offered once, 6 s after a visitor's own or a watched market is live and running, and stays in the menu. A step
 brings its panel forward with `useView`. Its `hands` sentence appears only if the panel holds a
 control for it, and never to someone who only watches.
 

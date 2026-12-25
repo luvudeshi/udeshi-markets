@@ -118,6 +118,8 @@ export function TerminalStream() {
       {
         onMessages: apply,
         onState: (state, detail, code) => {
+          // The visitor has just left it (or deleted it): what becomes of it is no news.
+          if (useTerminal.getState().simulationId !== simulationId) return;
           setConnection(state, detail, code);
           if (!useTerminal.getState().gone) return;
           if (useMarkets.getState().deleting === simulationId) return;

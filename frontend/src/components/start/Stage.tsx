@@ -21,6 +21,7 @@ import { useSimulations } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
 import type { AgentOut } from "@/lib/types";
 
+import { silentSince } from "./silence";
 import { useElapsed } from "./useElapsed";
 import type { StageKind } from "./useStage";
 import { useResult } from "./useResult";
@@ -100,7 +101,6 @@ function minutes(seconds: number): string {
 
 /** The warm-up: the market runs its first minutes at full speed, and then opens. */
 function Opening() {
-  const watch = useMarkets((state) => state.opening?.watch ?? null);
   const name = useTerminal((state) => state.status?.name ?? null);
   const goal = useTerminal((state) => state.status?.warmup_seconds ?? 0);
   const time = useTerminal((state) =>
@@ -144,21 +144,17 @@ function Opening() {
           "The traders are taking their places."
         )}
       </p>
-      {watch !== null && (
-        <p className="border-l-2 border-accent pl-3 leading-relaxed">
-          <span className="font-medium">What to look at.</span> {watch}
-        </p>
-      )}
     </Card>
   );
 }
 
-/** The market in the address, asked for from a server that is taking its time. */
+/** The market in the address, asked for from a server that is taking its time. One that slept has
+ * lost it, so nothing is promised. */
 function Late() {
-  const seconds = useElapsed(true);
+  const seconds = useElapsed(true, silentSince);
   return (
     <Card title="Waking the exchange" testId="stage-waking">
-      <Waking seconds={seconds} next="Your market opens as soon as it answers." />
+      <Waking seconds={seconds} next="This market opens by itself, if the server still has it." />
       <div>
         <Button onClick={() => goToStart()}>Go to the start screen</Button>
       </div>
@@ -191,7 +187,7 @@ function Gone() {
         {request !== null && (
           <Button
             aria-disabled={busy !== null}
-            title={`Seed ${request.seed ?? 1}, with the same traders: it unfolds the same way`}
+            title={`Seed ${request.seed ?? 1}, with the same traders: it unfolds the same way, without what visitors did`}
             onClick={() => run("again", () => openMarket(api, request))}
           >
             {busy === "again" ? "Opening…" : "Replay this one"}

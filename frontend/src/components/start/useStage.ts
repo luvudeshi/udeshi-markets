@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { runKey, useMarkets } from "@/lib/markets";
 import { useTerminal, type TerminalStore } from "@/lib/stream/store";
 
+import { heard } from "./silence";
+
 /** What stands in front of the panels: a market that is opening, one the server is taking its
  * time over (asleep, usually), one that is gone, and one that has finished. */
 export type StageKind = "opening" | "waking" | "gone" | "ended";
@@ -39,6 +41,11 @@ export function useStage(): StageKind | null {
   useEffect(() => {
     if (opened) useMarkets.setState({ opening: null });
   }, [opened]);
+
+  const answered = useTerminal((state) => current(state) !== null);
+  useEffect(() => {
+    if (answered) heard();
+  }, [answered]);
 
   const [late, setLate] = useState(false);
   const waiting = kind === "waking";

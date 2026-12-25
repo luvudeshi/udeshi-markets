@@ -85,6 +85,8 @@ export function NewSimulationDialog() {
 
   const set = (key: FieldKey, value: string) =>
     setValues((previous) => ({ ...previous, [key]: value }));
+  /** The preset the form was last filled in with. */
+  const [base, setBase] = useState("");
   const total = agentTotal(values);
   const presets = usePoll(open ? "presets" : null, () => loadPresets(api), null).data ?? [];
 
@@ -146,9 +148,10 @@ export function NewSimulationDialog() {
           <Field label="Start from">
             <Select
               name="preset"
-              value={presets.find((preset) => preset.name === values.name)?.id ?? ""}
+              value={base}
               onChange={(event) => {
                 const preset = presets.find((item) => item.id === event.target.value);
+                setBase(event.target.value);
                 setValues(preset === undefined ? DEFAULT_FORM : fromRequest(preset));
               }}
             >
@@ -262,7 +265,14 @@ export function NewSimulationDialog() {
             <span>Start immediately</span>
           </label>
           <div className="flex items-center gap-2">
-            <Button tone="ghost" onClick={() => setValues(DEFAULT_FORM)} disabled={busy}>
+            <Button
+              tone="ghost"
+              onClick={() => {
+                setBase("");
+                setValues(DEFAULT_FORM);
+              }}
+              disabled={busy}
+            >
               Defaults
             </Button>
             <Button onClick={() => useControls.getState().closeDialog()} disabled={busy}>
