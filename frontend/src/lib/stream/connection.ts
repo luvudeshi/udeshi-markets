@@ -10,6 +10,7 @@
  *   codes 4404 and 4400) or that the simulation was deleted (a `closed` message).
  * - `pause()` closes it until `resume()`: a hidden tab needs no stream.
  */
+import { takeEarlySocket } from "../early";
 import { MANUAL_TRADER_ID } from "../types";
 import { parseFrame, type StreamMessage } from "./messages";
 
@@ -46,7 +47,8 @@ export interface SocketLike {
 }
 export type SocketFactory = (url: string) => SocketLike;
 
-const browserSocket: SocketFactory = (url) => new WebSocket(url) as unknown as SocketLike;
+const browserSocket: SocketFactory = (url) =>
+  takeEarlySocket(url) ?? (new WebSocket(url) as unknown as SocketLike);
 
 export function retryDelay(attempt: number): number {
   return Math.min(MAX_RETRY_MS, 250 * 2 ** attempt);

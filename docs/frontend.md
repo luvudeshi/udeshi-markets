@@ -33,7 +33,7 @@ each panel scrolls on its own. Below it, the panels stack and the page scrolls.
 | --- | --- | --- |
 | Top bar | `components/controls/` | Simulation picker, state, simulated clock and progress, start / pause / resume / step / stop / reset, speed, and the configuration dialog (run settings, agent counts, market environment, the ACME/NOVA pair). With no simulation on the server, an overlay offers a quick start. |
 | Markets | `components/overview/` | Last price, change from the reference price, volume and volatility per hour for every symbol (selecting one points the other panels at it), the selected market's quote and session, and the totals of agents, trades and volume. |
-| Chart | `components/chart/` | Candles at 1 s to 5 m (only intervals the backend can aggregate to), a volume pane, every recent trade as a dot at its exact time and price, news markers, and the hidden fundamental value as a dashed line. All times are simulated. |
+| Chart | `components/chart/` | Candles at 1 s to 5 m (5 s by default; only intervals the backend can aggregate to), the last one still forming, a volume pane, every recent trade as a dot at its exact time and price (at 1 s and 5 s), news markers, and the hidden fundamental value as a dashed line. All times are simulated. |
 | Order book | `components/book/` | Best bid, ask, mid and spread; the ladder (price, quantity, orders, cumulative quantity) with depth bars; a depth chart. |
 | Trade tape | `components/tape/` | The latest executions across all markets (or the selected one): time, asset, price, quantity, buyer and seller, coloured by aggressor. |
 | Order entry | `components/ticket/` | Limit and market orders as the API user (participant 1,000,000): the exchange's answer with every fill, and the user's resting orders with cancel buttons. |
@@ -48,9 +48,10 @@ each panel scrolls on its own. Below it, the panels stack and the page scrolls.
 ```mermaid
 flowchart LR
     subgraph Browser
-        WS["StreamConnection<br/>batches per 33 ms · reconnects"] --> R["reduce()<br/>pure"] --> ST["Zustand store"]
+        WS["StreamConnection<br/>about 10 batches a second · reconnects"] --> R["reduce()<br/>pure"] --> ST["Zustand store"]
         ST --> P["Panels<br/>(selectors)"]
         P -- "usePoll / actions" --> C["Typed REST client"]
+        ST -- "focus" --> WS
     end
     API["FastAPI"] -- "snapshot, then updates" --> WS
     C <--> API
@@ -63,26 +64,51 @@ flowchart LR
   messages are not in the schema, but their payloads are the REST models, so
   `src/lib/stream/messages.ts` builds their types from the generated ones.
 * **One stream per simulation.** `StreamConnection` (`src/lib/stream/connection.ts`) opens the
-  simulation's WebSocket for all symbols:
-  * It buffers incoming messages and delivers them in batches, at most one every 33 ms. A
-    burst from one runner tick becomes one state change and one render.
+  simulation's WebSocket in the [compact format](api.md#compact-format), which
+  `src/lib/stream/messages.ts` turns back into the REST models:
+  * It delivers messages in batches, at least 90 ms apart and on an animation frame: about ten
+    state changes and renders a second, whatever the server's tick. A snapshot, a change of
+    state or of focus, and the user's own trades are delivered at once.
+  * It tells the server what is on screen (`setFocus`: the selected symbol and the chart's
+    interval), which is what books and bars are sent for.
   * It retries a dropped connection with exponential backoff (250 ms, doubling, at most 5 s).
     Every connection starts with a snapshot that replaces the client's state, so a reconnect
     loses nothing.
   * It gives up only when the server says the simulation or a symbol does not exist (close
     codes 4404 and 4400) or that the simulation was deleted (a `closed` message).
-  * Frames that are not known messages are reported to the console and ignored.
+  * Anything that is not a known message is reported to the console and ignored.
+  * It is paused while the tab is hidden (below).
 * **A pure reducer.** `reduce(state, message)` (`src/lib/stream/reducer.ts`):
   * A `snapshot` replaces everything: after connecting, after a reset, or when the server
     resynchronised a client that fell behind.
-  * `book`, `market` and `agents` replace what they carry.
-  * `trades`, `bars` and `news` are appended, keeping the most recent 200 trades per symbol,
-    2,000 bars and 200 news items.
+  * `book` replaces the book. `simulation`, `market` and `agents` hold changed fields only and
+    are merged.
+  * `trades` and `news` are appended, keeping the most recent 200 trades per symbol and 200
+    news items.
+  * `bars` are placed among those held for that symbol and interval (`candles.ts`, below).
   * Updates for a symbol the snapshot did not include are ignored.
   * Unchanged markets keep their object identity, so their panels do not re-render.
+* **The chart never blanks, jumps or loses bars.** The stream brings the 150 most recent bars
+  when it connects or the focus changes, then every bar as it changes, already aggregated by the
+  server and ending with the candle still forming.
+  * What is held for a symbol and interval never has a hole. When newer bars do not connect to
+    it (after a disconnection), they wait until `history?after_seconds=` has filled the gap.
+  * The history endpoint is asked once per symbol and interval for the older bars (up to 500),
+    and for such gaps. A chart being watched asks for nothing.
+  * Another symbol or interval is drawn once its bars are there and up to date. Until then the
+    previous chart stays, with a note if that takes more than 0.4 s.
+  * A change to the last bar is an update of one point (`components/chart/drawing.ts`). Older
+    bars in front leave the view where it is, and another symbol keeps the user's zoom.
+  * A reset starts another run (`run` in the snapshot), whose bars never mix with the last one's.
+* **Nothing while hidden.** After 30 s in a hidden tab (`src/lib/visibility.ts`) the stream is
+  closed and every poll stops. Both resume the moment the tab is shown.
+* **One copy of the simulations.** The list, which carries each simulation's details, is shared
+  by every component (`src/lib/simulations.ts`), and simultaneous requests are one request.
+* **A head start.** An inline script in the page's head (`src/lib/early.ts`) requests the list
+  and opens the active simulation's stream while the application is still loading. The
+  application takes both over.
 * **REST for everything else.** Panels fetch what the stream does not carry with `usePoll`
   (`src/lib/hooks.ts`). Examples:
-  * candles at a chosen interval;
   * live analytics;
   * an agent's detail;
   * the API user's open orders;
@@ -112,7 +138,7 @@ derived number, the backend provides it:
 | --- | --- |
 | Prices, changes, volume, VWAP, best bid / ask, mid, spread | `market` and `book` messages (`MarketOut`, `OrderBookOut`) |
 | Depth bars and the depth chart | `cumulative_quantity` on every book level, added to the API for this |
-| Candles at 5 s, 1 m, … | `GET /api/markets/{symbol}/history?interval_seconds=` aggregates on the server |
+| Candles at 5 s, 1 m, …, and the one still forming | `bars` messages at the chart's interval, and `GET /api/markets/{symbol}/history?interval_seconds=`: both aggregate on the server |
 | Volatility per hour | `GET /api/simulations/{id}/analytics` |
 | Buyer and seller on the tape | `buyer` / `seller` on every trade, the API's observer tape |
 | A news item's effect | `change_percent` on every news item ((e^impact − 1) × 100, next to the log `impact`) |
@@ -123,11 +149,46 @@ What the frontend does do: format numbers, sort and filter rows, count rows (act
 and map values to pixels (bar widths, chart coordinates, the jitter of dots in a distribution
 plot).
 
+## Performance
+
+Measured on 2026-12-25 on an Apple M4 that was also running other work: a production build in
+headless Chromium (1440 × 900) with the CPU throttled 4x, against a local API at its default
+50 ms tick, showing the default market from about 10 simulated minutes on, for 20 s. "Before" is
+commit `e327a8e`. Network bytes were counted by a TCP proxy between the browser and the API.
+
+| | 1x before | after | 10x before | after | 100x before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Stream, on the wire (kB/s) | 5.1 | 2.2 | 21.0 | 5.6 | 51.6 | 19.5 |
+| REST, uncompressed with headers (kB/s) | 73.2 | 4.3 | 73.3 | 4.2 | 76.3 | 4.3 |
+| REST bodies if gzipped (kB/s) | 9.8 | 1.4 | 10.0 | 1.4 | 10.8 | 1.5 |
+| Main thread busy | 12% | 13% | 42% | 27% | 59% | 38% |
+| React commits per second | 21 | 12 | 21 | 12 | 18 | 12 |
+
+* The API itself does not compress REST answers. The deployed one's arrive compressed by the
+  hosting platform's edge, so for its visitors the gzipped row is the closer one: with the
+  stream, about 7.0 kB/s at 10x, where it was 30.9.
+* Busy shares depend on what else the machine does. A second pair of runs, minutes later under
+  more load, gave 60% → 40% at 10x and 71% → 53% at 100x.
+* Hidden for 30 s, a tab at 10x went from 22.4 kB/s of stream and 72.7 kB/s of REST to nothing.
+
+**Loading**, with a market already running (medians of three loads, same machine and throttle;
+the emulated links are 1.6 Mbit/s with 150 ms of latency, and 9 Mbit/s with 60 ms):
+
+| | Slow link, before | after | Fast link, before | after |
+| --- | --- | --- | --- | --- |
+| First API request sent | 2.10 s | 0.43 s | 0.57 s | 0.16 s |
+| Connection live | 3.29 s | 2.72 s | 0.91 s | 0.92 s |
+| Candles drawn | 4.22 s | 2.72 s | 1.20 s | 0.92 s |
+| Requests for the list, for the details | 5, 4 | 1, 0 | 5, 4 | 1, 0 |
+
+On the slow link the snapshot now arrives before the scripts have finished loading, so their
+size is what is left to cut.
+
 ## Testing
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Units | Vitest (`npm test`) | The stream reducer (snapshot replacement, per-symbol updates, caps, unknown symbols), the connection (batching, backoff, final close codes, deleted simulations, `stop()`), formatting. |
+| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, formatting. |
 | End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `screenshots.spec.ts` regenerates the images in this document (`SCREENSHOTS=1`). |
 | Static | ESLint (Next's core-web-vitals and TypeScript rules, no warnings), `tsc --strict` with `noUncheckedIndexedAccess`, Prettier | |
 
@@ -153,6 +214,8 @@ at a time: they share one backend, and the terminal opens the most recent simula
 
 ## Limitations
 
+* **A symbol selected for the first time shows an empty book** until the server's answer to the
+  change of focus arrives, one round trip later.
 * **Polling where the stream has nothing.** Analytics, the market totals, open orders, agent
   details and experiments are polled over REST (every 1–5 s while something changes), not
   pushed.

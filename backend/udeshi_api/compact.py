@@ -1,6 +1,6 @@
 """The compact stream encoding (``?format=2``; docs/api.md, "Compact format").
 
-It carries the same state as format 1 in about a quarter of the bytes:
+It carries the same state as format 1 in roughly a quarter to two fifths of the bytes:
 
 - one text frame per tick, holding a JSON array of every message of that tick;
 - book levels, trades and bars as arrays instead of objects;

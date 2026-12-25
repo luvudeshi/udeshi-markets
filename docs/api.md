@@ -202,9 +202,8 @@ stored per run, not the full time series.
 
 `GET /api/simulations/{id}/stream?format=2&focus=ACME&interval_seconds=5` (WebSocket)
 
-The terminal uses this encoding. It carries the same state in about a quarter of the bytes
-(measured below), and the terminal never has to poll for bars. Everything said above holds,
-with these differences:
+The terminal uses this encoding. It carries the same state in fewer bytes (measured below), and
+a client never has to poll for bars. Everything said above holds, with these differences:
 
 * **One frame per tick.** Every frame is a JSON array of that tick's messages, to be applied in
   order. `news`, `closed` and any other one-off message look exactly as in format 1.
@@ -237,6 +236,21 @@ with these differences:
   stay valid across a reconnection, and those of another run do not.
 * **Limits.** A client more than 64 frames behind is sent a fresh snapshot. An unknown `format`
   closes with `4400`. `symbols` applies to format 1 only.
+
+**Measured** (Apple M4, 2026-12-25): the default market with 26 agents, one viewer, seed 7,
+from about 10 simulated minutes on. Bytes are those the server sent on the socket, after
+WebSocket compression, counted by a TCP proxy over 20 s (15 s in the last column). CPU is the
+time spent building and encoding one viewer's messages, without the simulation, the median of
+three runs of 400 ticks at 50 ms.
+
+| Speed | Format 1 | Format 2 | Format 2, `UDESHI_TICK_SECONDS=0.1` | CPU per second, format 1 → 2 |
+| --- | --- | --- | --- | --- |
+| 1x | 5.1 kB/s | 2.2 kB/s | 2.0 kB/s | 2.1 → 1.8 ms |
+| 10x | 21.0 kB/s | 5.6 kB/s | 4.7 kB/s | 6.8 → 2.7 ms |
+| 100x | 51.6 kB/s | 19.5 kB/s | 16.4 kB/s | 12.6 → 5.2 ms |
+
+At 100x about half of the JSON is the tape, which needs every symbol's trades. A snapshot of this
+market is 39 kB of JSON, 12 kB compressed.
 
 `backend/tests/test_stream_compact.py` checks that both formats decode to the same state, and
 records a short run in both (`frontend/src/lib/stream/recording.json`) for the terminal's own

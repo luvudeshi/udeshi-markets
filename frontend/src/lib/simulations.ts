@@ -7,15 +7,9 @@
 import { create } from "zustand";
 
 import type { Api } from "./api";
+import { takeEarlySimulations } from "./early";
 import { usePoll, type Polled } from "./hooks";
 import type { SimulationOut } from "./types";
-
-declare global {
-  interface Window {
-    /** The list, requested by an inline script before the application loaded (layout.tsx). */
-    __simulations?: Promise<SimulationOut[]>;
-  }
-}
 
 interface SimulationsStore {
   /** The latest list (undefined until the first one arrives). */
@@ -54,11 +48,10 @@ function remember(simulations: readonly SimulationOut[]) {
   };
 }
 
-/** The list the inline script asked for, the first time; if that failed, a request of its own,
+/** The list asked for while the application was loading, the first time; if that failed, a request of its own,
  * whose failure is then the caller's to handle. */
 function requestList(api: Api): Promise<SimulationOut[]> {
-  const early = window.__simulations;
-  delete window.__simulations;
+  const early = takeEarlySimulations();
   return early === undefined ? api.listSimulations() : early.catch(() => api.listSimulations());
 }
 

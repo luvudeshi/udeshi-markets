@@ -9,7 +9,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import { ApiProvider } from "@/lib/api-context";
-import { earlyRequestScript } from "@/lib/early-request";
+import { earlyScript } from "@/lib/early";
 
 // Rendered per request, so UDESHI_API_URL is read when the server runs, not when it is built:
 // one image works against any backend.
@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <link rel="preconnect" href={apiUrl} crossOrigin="anonymous" />
-        <script dangerouslySetInnerHTML={{ __html: earlyRequestScript(apiUrl) }} />
+        <script dangerouslySetInnerHTML={{ __html: earlyScript(apiUrl) }} />
       </head>
       <body>
         <ApiProvider baseUrl={apiUrl}>{children}</ApiProvider>

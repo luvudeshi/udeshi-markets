@@ -39,11 +39,11 @@ describe("the shared simulations", () => {
 
   it("uses the request made before the application loaded, once", async () => {
     const api = fakeApi(() => Promise.resolve([simulation("later")]));
-    window.__simulations = Promise.resolve([simulation("early")]);
+    window.__early = { simulations: Promise.resolve([simulation("early")]) };
     expect(await loadSimulations(asApi(api))).toEqual([simulation("early")]);
     expect(await loadSimulations(asApi(api))).toEqual([simulation("later")]);
 
-    window.__simulations = Promise.reject(new Error("asleep"));
+    window.__early = { simulations: Promise.reject(new Error("asleep")) };
     expect(await loadSimulations(asApi(api))).toEqual([simulation("later")]);
   });
 
