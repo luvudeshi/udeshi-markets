@@ -4,6 +4,7 @@ import {
   DEFAULT_FORM,
   MAX_BROWSER_SEED,
   agentTotal,
+  fromRequest,
   parseField,
   toRequest,
 } from "./simulation-form";
@@ -19,6 +20,8 @@ describe("the new-simulation form", () => {
         initial_cash: 1_000_000,
         order_latency_ms: 0,
         bar_interval_seconds: 1,
+        warmup_seconds: 0,
+        name: null,
         agents: {
           random_traders: 10,
           market_makers: 5,
@@ -47,6 +50,20 @@ describe("the new-simulation form", () => {
     const result = toRequest({ ...DEFAULT_FORM, pair: false, duration_minutes: "2.5" });
     expect("request" in result && result.request.market?.pairs).toEqual([]);
     expect("request" in result && result.request.duration_seconds).toBe(150);
+  });
+
+  it("fills in from a preset, and gives its request back", () => {
+    const request = {
+      speed: 10,
+      warmup_seconds: 120,
+      duration_seconds: 1_800,
+      agents: { momentum_traders: 40, pairs_traders: 0 },
+      market: { volatility: 0.01, pairs: [] },
+    };
+    const values = fromRequest({ name: "Bubble", request });
+    expect(values).toMatchObject({ momentum_traders: "40", volatility: "0.01", pair: false });
+    expect(toRequest(values)).toMatchObject({ request: { ...request, name: "Bubble" } });
+    expect(fromRequest({ name: "Plain", request: {} })).toEqual({ ...DEFAULT_FORM, name: "Plain" });
   });
 
   it("leaves ranges to the server but refuses text that is not a number", () => {

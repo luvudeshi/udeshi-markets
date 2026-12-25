@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
-import { useTerminal } from "./stream/store";
+import { ApiError } from "./api";
+import { useTerminal, type TerminalStore } from "./stream/store";
 import { useAwake } from "./visibility";
 
 export interface Polled<T> {
@@ -31,6 +32,8 @@ const RETRY_MS = 5_000;
  * - A failure is reported to the console and retried (at the polling interval, or after
  *   RETRY_MS for a fetch that does not poll): one dropped request must not leave a panel
  *   empty until the page is reloaded.
+ * - A simulation the server no longer has is not asked for again. What was shown stays, and the
+ *   terminal says over all of it that the market is gone.
  * - Nothing is fetched while the tab has been hidden for a while (see visibility.ts); it
  *   fetches once when the tab is shown again.
  */
@@ -65,6 +68,7 @@ export function usePoll<T>(
         delay = delayAfter(data);
       } catch (caught) {
         if (cancelled) return;
+        if (caught instanceof ApiError && caught.code === "unknown_simulation") return;
         const error = caught instanceof Error ? caught : new Error(String(caught));
         console.error(`request ${key} failed`, error);
         setState((previous) => ({
@@ -88,6 +92,11 @@ export function usePoll<T>(
   return { data: current ? state.data : undefined, error: current ? state.error : null, refresh };
 }
 
+/** Its state stays "running" in what is held of a market the server has ended the stream of. */
+function isMoving(state: TerminalStore): boolean {
+  return state.status?.state === "running" && state.connection !== "closed";
+}
+
 /**
  * "live" while the selected simulation runs (panels then poll on a timer). Otherwise a value
  * that changes whenever what the REST endpoints report can have changed: the simulated time
@@ -96,7 +105,7 @@ export function usePoll<T>(
  */
 export function useMoment(): string {
   return useTerminal((state) => {
-    if (state.status?.state === "running") return "live";
+    if (isMoving(state)) return "live";
     let newest = 0; // Trade ids are exchange-wide and increasing.
     for (const symbol of state.symbols) {
       newest = Math.max(newest, state.markets[symbol]?.trades.at(-1)?.trade_id ?? 0);
@@ -107,5 +116,5 @@ export function useMoment(): string {
 
 /** True while the selected simulation's clock is moving. */
 export function useIsRunning(): boolean {
-  return useTerminal((state) => state.status?.state === "running");
+  return useTerminal(isMoving);
 }

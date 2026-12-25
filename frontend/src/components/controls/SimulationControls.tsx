@@ -9,6 +9,7 @@ import { useMediaQuery } from "@/components/ui/motion";
 import { Button, Segmented } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { fmtSimTime } from "@/lib/format";
+import { useWatching } from "@/lib/role";
 import { useSimulation } from "@/lib/simulations";
 import { useTerminal, type TerminalStore } from "@/lib/stream/store";
 import type { SimulationState } from "@/lib/types";
@@ -16,6 +17,7 @@ import type { SimulationState } from "@/lib/types";
 import { ACTION_TITLES, MAIN_ACTION, STEP_EVENTS, type Action, type Run } from "./actions";
 import { useControls } from "./controls-store";
 import { fmtSpeed } from "./format";
+import { share } from "./share";
 import { SimulationMenu } from "./SimulationMenu";
 
 const SPEEDS: readonly number[] = [0.5, 1, 5, 10, 50, 100];
@@ -113,6 +115,56 @@ function Clock({
   );
 }
 
+/** Below this share of the speed asked for, the difference is worth a word. */
+const SLOWED = 0.85;
+
+/** What the server manages of the speed asked for, when that is clearly less. */
+export function AchievedSpeed({ className = "" }: { className?: string }) {
+  const text = useTerminal((state) => {
+    const status = currentStatus(state);
+    const achieved = status?.effective_speed ?? null;
+    if (status === null || achieved === null || status.speed < 1) return null;
+    if (achieved >= SLOWED * status.speed) return null;
+    return `${achieved < 10 ? achieved.toFixed(1) : Math.round(achieved)}× of ${fmtSpeed(status.speed)}`;
+  });
+  if (text === null) return null;
+  return (
+    <span
+      data-testid="achieved-speed"
+      className={`num text-2xs whitespace-nowrap text-accent ${className}`}
+      title="The server is too small to run this market at the speed asked for: this is what it manages"
+    >
+      {text}
+    </span>
+  );
+}
+
+/** How many people have this market open, when that is more than the visitor. */
+export function Viewers({ className = "" }: { className?: string }) {
+  const viewers = useTerminal((state) => currentStatus(state)?.viewers ?? 0);
+  if (viewers < 2) return null;
+  return (
+    <span
+      data-testid="viewers"
+      className={`flex shrink-0 items-center gap-1.5 text-muted ${className}`}
+      title={`${viewers} people have this market open, you included`}
+    >
+      <EyeIcon />
+      <span className="num">{viewers}</span>
+      <span className="sr-only">people watching</span>
+    </span>
+  );
+}
+
+function EyeIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8z" stroke="currentColor" />
+      <circle cx="8" cy="8" r="2" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** How far the run is, drawn along the whole of the top bar's lower edge. */
 function ProgressLine() {
   // In thousandths: finer steps than that move the line by less than two pixels.
@@ -153,6 +205,7 @@ export function SimulationControls() {
       return [state, status?.speed, status?.error ?? null] as const;
     }),
   );
+  const watching = useWatching();
   const narrow = useMediaQuery(NARROW);
   const phone = useMediaQuery(PHONE);
   const [busy, run] = useAction();
@@ -183,38 +236,46 @@ export function SimulationControls() {
         format={fmtSpeed}
         disabled={state === undefined}
       />
+      <AchievedSpeed className={narrow ? "" : "max-2xl:hidden"} />
     </div>
   );
 
   return (
-    <div data-testid="sim-controls" className="contents">
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Button
-          tone={state === undefined || state === "running" ? "default" : "primary"}
-          data-testid={`sim-${main.action}`}
-          disabled={state === undefined}
-          aria-disabled={busy}
-          title={ACTION_TITLES[main.action]}
-          onClick={() => act(main.action)}
-          className={`w-[84px] ${PHONE_BUTTON}`}
-        >
-          <Icon action={main.action} />
-          <span className="max-md:sr-only">{main.label}</span>
-        </Button>
-        {!phone && (
+    <div data-testid="sim-controls" className="contents starting:hidden">
+      {watching ? (
+        <span className="flex shrink-0 items-center gap-1.5 font-medium max-md:sr-only">
+          <EyeIcon />
+          Watching
+        </span>
+      ) : (
+        <div className="flex shrink-0 items-center gap-1.5">
           <Button
-            data-testid="sim-step"
-            disabled={state !== "paused"}
+            tone={state === undefined || state === "running" ? "default" : "primary"}
+            data-testid={`sim-${main.action}`}
+            disabled={state === undefined}
             aria-disabled={busy}
-            title={state === "paused" ? ACTION_TITLES.step : "Pause to go step by step"}
-            onClick={() => act("step")}
-            className="max-md:hidden"
+            title={ACTION_TITLES[main.action]}
+            onClick={() => act(main.action)}
+            className={`w-[84px] ${PHONE_BUTTON}`}
           >
-            <Icon action="step" />
-            Step
+            <Icon action={main.action} />
+            <span className="max-md:sr-only">{main.label}</span>
           </Button>
-        )}
-      </div>
+          {!phone && (
+            <Button
+              data-testid="sim-step"
+              disabled={state !== "paused"}
+              aria-disabled={busy}
+              title={state === "paused" ? ACTION_TITLES.step : "Pause to go step by step"}
+              onClick={() => act("step")}
+              className="max-md:hidden"
+            >
+              <Icon action="step" />
+              Step
+            </Button>
+          )}
+        </div>
+      )}
       <Clock duration={details?.duration_seconds} durationError={detailsError} />
       <span
         data-testid="sim-state"
@@ -230,7 +291,13 @@ export function SimulationControls() {
           </>
         )}
       </span>
-      {!narrow && <div className="narrow:hidden">{speedControl}</div>}
+      {!narrow && !watching && <div className="narrow:hidden">{speedControl}</div>}
+      {watching && speed !== undefined && (
+        <span className="flex items-center gap-2 text-muted max-md:hidden">
+          <span className="num">{fmtSpeed(speed)}</span>
+          <AchievedSpeed />
+        </span>
+      )}
       <ProgressLine />
       <div className="ml-auto flex min-w-0 items-center gap-2 max-md:gap-1">
         {error !== null && (
@@ -242,8 +309,19 @@ export function SimulationControls() {
             Runner failed: {error}
           </span>
         )}
+        <Viewers className="max-xl:hidden" />
         <ConnectionStatus />
-        {!phone && (
+        {!narrow && (
+          <Button
+            data-testid="share"
+            title="Copy a link to this market"
+            onClick={() => void share()}
+            className="max-xl:hidden narrow:hidden"
+          >
+            Share
+          </Button>
+        )}
+        {!phone && !watching && (
           <Button
             data-testid="new-simulation"
             onClick={() => useControls.getState().openDialog()}
@@ -260,7 +338,8 @@ export function SimulationControls() {
           busy={busy}
           run={run}
           act={act}
-          speed={narrow ? speedControl : null}
+          watching={watching}
+          speed={narrow && !watching ? speedControl : null}
         />
       </div>
     </div>

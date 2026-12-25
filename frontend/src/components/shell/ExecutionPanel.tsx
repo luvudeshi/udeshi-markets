@@ -5,7 +5,8 @@ import { Activity } from "react";
 import { OrderTicket } from "@/components/ticket/OrderTicket";
 import { TradeTape } from "@/components/tape/TradeTape";
 import { useMediaQuery } from "@/components/ui/motion";
-import { Panel } from "@/components/ui/Panel";
+import { Empty, Panel } from "@/components/ui/Panel";
+import { useWatching } from "@/lib/role";
 import { Tabs } from "@/components/ui/controls";
 
 import { useView, WIDE, type ExecutionView } from "./view-store";
@@ -19,6 +20,7 @@ const TABS: readonly { id: ExecutionView; label: string }[] = [
  * share a panel. The hidden one keeps what was typed into it, and stops fetching. */
 export function ExecutionPanel({ className = "" }: { className?: string }) {
   const wide = useMediaQuery(WIDE);
+  const watching = useWatching();
   const execution = useView((state) => state.execution);
   const show = useView((state) => state.show);
   return (
@@ -50,7 +52,14 @@ export function ExecutionPanel({ className = "" }: { className?: string }) {
           )}
           {/* In the same place on every width, so that resizing the window keeps the draft. */}
           <Activity mode={wide || execution === "trade" ? "visible" : "hidden"}>
-            <OrderTicket />
+            {watching ? (
+              <Empty>
+                Orders go into markets of your own. Open one above, and trade against everyone in
+                it.
+              </Empty>
+            ) : (
+              <OrderTicket />
+            )}
           </Activity>
         </div>
       </Panel>

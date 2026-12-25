@@ -9,7 +9,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 
 import type { ExperimentDetailOut, ExperimentOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
-import { SMALL_MARKET, createSimulation, getJson, lifecycle } from "./api";
+import { SMALL_MARKET, createSimulation, getJson, lifecycle, latestMarket } from "./api";
 
 test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to regenerate the screenshots");
 
@@ -30,7 +30,7 @@ async function liveMarket(page: Page, request: APIRequestContext) {
     market: { news_per_hour: 60 },
   });
   await lifecycle(request, simulation.id, "start");
-  await page.goto("/");
+  await page.goto(latestMarket());
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
   await page.waitForTimeout(15_000);
   await lifecycle(request, simulation.id, "pause");

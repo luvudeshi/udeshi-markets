@@ -42,13 +42,47 @@
   --text-price: 1.125rem;
   --text-price--line-height: 1.5rem;
 
+  /* The start screen's headline, and nothing else. */
+  --text-title: 1.75rem;
+  --text-title--line-height: 2.125rem;
+
   --animate-enter: enter 160ms ease-out;
   @keyframes enter {
     from {
       opacity: 0.35;
     }
   }
+  /* A card arriving over the panels. */
+  --animate-rise: rise 200ms ease-out;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  /* Waiting, with no telling how long. */
+  --animate-sweep: sweep 1.6s ease-in-out infinite;
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+  --animate-grow: grow 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  @keyframes grow {
+    from {
+      opacity: 0;
+      transform: scaleY(0.6);
+    }
+  }
 }
+
+/* Where the visitor is (`data-landing` on the root element, early.ts and TerminalStream): on the
+   start screen, or at a market. Known before the first paint, which React's first render is not. */
+@custom-variant starting (html[data-landing="start"] &);
+@custom-variant landed (html:not([data-landing="start"]) &);
 
 /* A phone, or any screen worked with a finger: targets grow to 44 px and inputs to 16 px (iOS
    zooms the page into anything smaller). */

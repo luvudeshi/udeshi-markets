@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { fmtInt, fmtNumber } from "../src/lib/format";
 import type { OpenOrderOut, OrderBookOut, TradeOut } from "../src/lib/types";
 import { MANUAL_TRADER_ID } from "../src/lib/types";
-import { getJson, steppedMarket } from "./api";
+import { getJson, steppedMarket, latestMarket } from "./api";
 
 // ACME's tick is 0.01: prices show 2 decimals, the mid (half a tick finer) 3.
 const PRICE_DECIMALS = 2;
@@ -12,7 +12,7 @@ const PRICE_DECIMALS = 2;
 const EVENTS = 8_000;
 
 async function openTerminal(page: Page) {
-  await page.goto("/");
+  await page.goto(latestMarket());
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
 }
 

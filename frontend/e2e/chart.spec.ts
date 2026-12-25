@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { decimalsOf, fmtInt, fmtNumber } from "../src/lib/format";
 import type { BarOut, MarketOut, NewsOut, SimulationOut, TradeOut } from "../src/lib/types";
-import { getJson, lifecycle, SMALL_MARKET, step, steppedMarket } from "./api";
+import { getJson, lifecycle, SMALL_MARKET, step, steppedMarket, latestMarket } from "./api";
 import { API_URL } from "../playwright.config";
 
 function history(simulation: SimulationOut, symbol: string, interval: number) {
@@ -69,7 +69,7 @@ test("the chart shows the backend's history, at the interval chosen", async ({ p
   const fiveSeconds = await getJson<BarOut[]>(request, history(simulation, symbol, 5));
   expect(fiveSeconds.length).toBeGreaterThan(150); // More than the stream brings.
 
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   await expect(chart).toHaveAttribute("data-symbol", symbol);
   await expect(chart).toHaveAttribute("data-interval", "5"); // The default.
@@ -116,7 +116,7 @@ test("news and executed trades are placed on the bars that contain them", async 
   const expectedPrints = trades.filter((trade) => trade.time_seconds >= first).length;
   expect(expectedPrints).toBeGreaterThan(0);
 
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   await expect(chart).toHaveAttribute("data-bars", String(bars.length));
   await expect(chart).toHaveAttribute("data-news", String(expectedNews.length));
@@ -129,7 +129,7 @@ test("the newest candle is the one still forming, and moves with a trade", async
 }) => {
   const simulation = await steppedMarket(request, 8_000);
   const symbol = simulation.symbols[0]!;
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   const before = await getJson<BarOut[]>(request, history(simulation, symbol, 5));
   await expect(chart).toHaveAttribute("data-bars", String(before.length));
@@ -153,7 +153,7 @@ test("changing symbol or interval never blanks the chart or drops bars", async (
   request,
 }) => {
   const simulation = await steppedMarket(request);
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   const count = async (symbol: string, interval: number) =>
     String((await getJson<BarOut[]>(request, history(simulation, symbol, interval))).length);
@@ -196,7 +196,7 @@ test("on a slow link no candles stand under another name, and no bar is taken ba
       setTimeout(() => socket.send(message), 500);
     });
   });
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   const title = page.locator("section").filter({ has: chart }).locator("header");
   const book = page.getByTestId("orderbook");
@@ -249,7 +249,7 @@ test("older bars, a reconnection and a round trip leave the view exactly where i
       void socket.close({ code: 1012 });
     };
   });
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   const plot = chart.locator("canvas").first();
   /** Where the candles are: the columns and rows of every pixel in a candle's colour. (The
@@ -316,7 +316,7 @@ test("bars missed while disconnected are filled in, without the chart losing any
       void socket.close({ code: 1012 });
     };
   });
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   const before = await getJson<BarOut[]>(request, history(simulation, "ACME", 5));
   await expect(chart).toHaveAttribute("data-bars", String(before.length));
@@ -353,7 +353,7 @@ test("a running market streams its bars: the page asks for each thing once", asy
     if (url.pathname.startsWith("/api/")) requests.push(url.pathname);
   });
   const times = (path: string) => requests.filter((sent) => sent === path).length;
-  await page.goto("/");
+  await page.goto(latestMarket());
   const chart = page.getByTestId("chart");
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
   await expect(page.getByTestId("stat-trades")).not.toHaveText("—");
@@ -384,7 +384,7 @@ test("a hidden tab stops asking and streaming, and catches up when shown", async
   });
   let requests = 0;
   page.on("request", (sent) => (requests += sent.url().includes("/api/") ? 1 : 0));
-  await page.goto("/");
+  await page.goto(latestMarket());
   const connection = page.getByTestId("connection");
   const chart = page.getByTestId("chart");
   await expect(connection).toHaveAttribute("data-state", "live");

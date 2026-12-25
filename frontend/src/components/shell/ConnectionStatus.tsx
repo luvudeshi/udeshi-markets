@@ -4,7 +4,7 @@ import type { ConnectionState } from "@/lib/stream/connection";
 import { useTerminal } from "@/lib/stream/store";
 
 const LOOK: Record<ConnectionState, { label: string; dot: string }> = {
-  idle: { label: "Offline", dot: "bg-rule" },
+  idle: { label: "Not connected", dot: "bg-rule" },
   connecting: { label: "Connecting", dot: "bg-accent animate-pulse" },
   live: { label: "Live", dot: "bg-bid" },
   reconnecting: { label: "Reconnecting", dot: "bg-accent animate-pulse" },

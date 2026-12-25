@@ -27,13 +27,22 @@ const LIST = [
 const wanted = (id: string) =>
   createApi(API).streamUrl(id, { symbol: null, intervalSeconds: DEFAULT_INTERVAL });
 
-async function run(pathname = "/", list = LIST) {
-  const fetched = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(list) }));
+const OWNED = JSON.stringify([{ id: "mine", key: "k", request: {} }]);
+const landing: { dataset: { landing?: string } } = { dataset: {} };
+
+async function run({ pathname = "/", search = "", owned = null as string | null } = {}) {
+  const list = LIST;
+  const fetched = vi.fn((_url: string) =>
+    Promise.resolve({ ok: true, json: () => Promise.resolve(list) }),
+  );
   vi.stubGlobal("fetch", fetched);
-  vi.stubGlobal("location", { pathname });
+  vi.stubGlobal("location", { pathname, search });
+  vi.stubGlobal("localStorage", { getItem: () => owned });
+  landing.dataset = {};
+  vi.stubGlobal("document", { documentElement: landing });
   new Function(earlyScript(API))();
-  await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(pathname === "/" ? 1 : 0));
   await new Promise((resolve) => setTimeout(resolve, 0));
+  return fetched.mock.calls.map(([url]) => url.replace(API, "/"));
 }
 
 describe("the early requests", () => {
@@ -44,8 +53,9 @@ describe("the early requests", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("open the active simulation's stream where the application will look for it", async () => {
-    await run();
+  it("open the addressed market's stream where the application will look for it", async () => {
+    await run({ search: "?sim=new", owned: OWNED });
+    expect(landing.dataset.landing).toBe("market");
     const [socket] = FakeWebSocket.opened;
     expect(socket?.url).toBe(wanted("new"));
     socket?.onmessage?.({ data: "first" });
@@ -62,19 +72,39 @@ describe("the early requests", () => {
     expect(takeEarlySocket(wanted("new"))).toBeNull();
   });
 
+  it("open the symbol in the address, too", async () => {
+    await run({ search: "?sim=new&symbol=A%26B" });
+    const focus = { symbol: "A&B", intervalSeconds: DEFAULT_INTERVAL };
+    expect(FakeWebSocket.opened[0]?.url).toBe(createApi(API).streamUrl("new", focus));
+  });
+
+  it("open the visitor's own market where the address names none", async () => {
+    await run({ owned: OWNED });
+    expect(FakeWebSocket.opened[0]?.url).toBe(wanted("mine"));
+    expect(landing.dataset.landing).toBe("market");
+  });
+
+  it("open nobody else's market, but ask for the presets", async () => {
+    for (const owned of [null, "[]", "{", '"text"', "null"]) {
+      const urls = await run({ owned, search: "?sim=../../etc" });
+      expect(urls).toEqual(["/api/simulations", "/api/presets"]);
+      expect(landing.dataset.landing).toBe("start");
+    }
+    expect(FakeWebSocket.opened).toEqual([]);
+  });
+
   it("close a stream nobody wants, and hand over none that has ended", async () => {
-    await run();
+    await run({ search: "?sim=new" });
     expect(takeEarlySocket(wanted("old"))).toBeNull();
     expect(FakeWebSocket.opened[0]?.closed).toBe(true);
-    await run();
+    await run({ search: "?sim=new" });
     FakeWebSocket.opened[1]!.readyState = 3;
     expect(takeEarlySocket(wanted("new"))).toBeNull();
   });
 
-  it("ask for nothing on other pages, and open nothing without an active simulation", async () => {
-    await run("/experiments");
-    await run("/", []);
+  it("ask for nothing on other pages", async () => {
+    expect(await run({ pathname: "/experiments", owned: OWNED })).toEqual([]);
     expect(FakeWebSocket.opened).toEqual([]);
-    expect(takeEarlySocket(wanted("new"))).toBeNull();
+    expect(takeEarlySocket(wanted("mine"))).toBeNull();
   });
 });

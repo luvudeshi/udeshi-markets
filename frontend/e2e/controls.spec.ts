@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { API_URL } from "../playwright.config";
 import { fmtSimTime } from "../src/lib/format";
 import type { SimulationOut } from "../src/lib/types";
 import { getJson, openMenu } from "./api";
@@ -10,7 +9,7 @@ function simulation(request: Parameters<typeof getJson>[0], id: string) {
 }
 
 async function openDialog(page: Page): Promise<Locator> {
-  await page.getByTestId("new-simulation").click();
+  await page.getByTestId("configure-simulation").click();
   const dialog = page.getByTestId("new-simulation-dialog");
   await expect(dialog).toBeVisible();
   return dialog;
@@ -124,37 +123,4 @@ test("an invalid configuration shows the server's error and creates nothing", as
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(await ids()).toEqual(before);
-});
-
-test("with no simulation, the terminal offers a quick start", async ({ page, request }) => {
-  for (const existing of await getJson<SimulationOut[]>(request, "/api/simulations")) {
-    const response = await request.delete(`${API_URL}/api/simulations/${existing.id}`);
-    expect(response.status()).toBe(204);
-  }
-  await page.goto("/");
-  const overlay = page.getByTestId("no-simulation");
-  await expect(overlay).toBeVisible();
-
-  await overlay.getByTestId("quick-start").click();
-  await expect(overlay).toBeHidden();
-  await expect(page.getByTestId("sim-state")).toHaveText("running");
-  const [started, ...others] = await getJson<SimulationOut[]>(request, "/api/simulations");
-  expect(others).toEqual([]);
-  expect(started?.state).toBe("running");
-  expect(started?.agents).toEqual({
-    random_traders: 10,
-    market_makers: 5,
-    momentum_traders: 5,
-    fundamental_traders: 5,
-    pairs_traders: 1,
-    order_frequency: 1,
-  });
-
-  // Deleting it (a second click confirms) leaves the server empty again.
-  await openMenu(page);
-  await page.getByTestId("sim-delete").click();
-  await expect(page.getByTestId("sim-delete")).toHaveText("Confirm delete");
-  await page.getByTestId("sim-delete").click();
-  await expect(overlay).toBeVisible();
-  expect(await getJson<SimulationOut[]>(request, "/api/simulations")).toEqual([]);
 });

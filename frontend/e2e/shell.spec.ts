@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-import { steppedMarket } from "./api";
+import { steppedMarket, latestMarket } from "./api";
 
 test("the terminal connects to the most recent simulation's stream", async ({ page, request }) => {
   await steppedMarket(request);
-  await page.goto("/");
+  await page.goto(latestMarket());
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
   await expect(page.getByRole("link", { name: "Terminal" })).toHaveAttribute(
     "aria-current",
@@ -14,7 +14,7 @@ test("the terminal connects to the most recent simulation's stream", async ({ pa
 
 test("the experiments page is one click away", async ({ page, request }) => {
   await steppedMarket(request);
-  await page.goto("/");
+  await page.goto(latestMarket());
   await expect(page).toHaveTitle(/^ACME [\d,.]+ · Udeshi Markets$/); // The live price.
   await page.getByRole("link", { name: "Experiments" }).click();
   await expect(page).toHaveURL(/\/experiments$/);

@@ -6,7 +6,7 @@
  * authority: out-of-range values are sent and its 422 explains them. Locally, only text that is
  * not a number at all is refused, and seeds a browser cannot send exactly.
  */
-import type { SimulationCreate } from "@/lib/types";
+import type { PresetOut, SimulationCreate } from "@/lib/types";
 
 export type RunKey =
   | "seed"
@@ -14,7 +14,8 @@ export type RunKey =
   | "speed"
   | "initial_cash"
   | "order_latency_ms"
-  | "bar_interval_seconds";
+  | "bar_interval_seconds"
+  | "warmup_seconds";
 export type AgentKey =
   | "random_traders"
   | "market_makers"
@@ -67,6 +68,13 @@ export const RUN_FIELDS: readonly FieldSpec<RunKey>[] = [
   { key: "initial_cash", label: "Initial cash", min: 0, max: 1e15, hint: "Every participant's" },
   { key: "order_latency_ms", label: "Order latency (ms)", min: 0, max: 60_000 },
   { key: "bar_interval_seconds", label: "Bar interval (s)", min: 0.001, max: 7 * 24 * 3_600 },
+  {
+    key: "warmup_seconds",
+    label: "Warm-up (s)",
+    min: 0,
+    max: 7 * 24 * 3_600,
+    hint: "Simulated time run at full speed before the market opens",
+  },
 ];
 
 export const AGENT_FIELDS: readonly FieldSpec<AgentKey>[] = [
@@ -143,6 +151,8 @@ export type FormValues = Record<FieldKey, string> & {
   /** Trade the cointegrated ACME/NOVA pair (off: no pairs). */
   pair: boolean;
   startNow: boolean;
+  /** What to call it (empty: by its seed). */
+  name: string;
 };
 
 /** The backend's defaults (SimulationCreate, AgentsIn and MarketIn). */
@@ -153,6 +163,7 @@ export const DEFAULT_FORM: FormValues = {
   initial_cash: "1000000",
   order_latency_ms: "0",
   bar_interval_seconds: "1",
+  warmup_seconds: "0",
   random_traders: "10",
   market_makers: "5",
   momentum_traders: "5",
@@ -169,6 +180,7 @@ export const DEFAULT_FORM: FormValues = {
   liquidity_shock_quantity: "200",
   pair: true,
   startNow: true,
+  name: "",
 };
 
 export const DEFAULT_PAIR = { leader: "ACME", follower: "NOVA" } as const;
@@ -221,6 +233,8 @@ export function toRequest(values: FormValues): FormResult {
       initial_cash: numbers.initial_cash,
       order_latency_ms: numbers.order_latency_ms,
       bar_interval_seconds: numbers.bar_interval_seconds,
+      warmup_seconds: numbers.warmup_seconds,
+      name: values.name.trim() || null,
       agents: {
         random_traders: numbers.random_traders,
         market_makers: numbers.market_makers,
@@ -242,4 +256,18 @@ export function toRequest(values: FormValues): FormResult {
       },
     },
   };
+}
+
+/** The form filled in with a preset: what it does not say is at its default. */
+export function fromRequest({ name, request }: Pick<PresetOut, "name" | "request">): FormValues {
+  const { duration_seconds = 1_800, agents, market, ...run } = request;
+  const given = { ...run, ...agents, ...market, duration_minutes: duration_seconds / 60 };
+  const values: FormValues = { ...DEFAULT_FORM, name };
+  for (const key of Object.keys(LABELS) as FieldKey[]) {
+    const value = (given as Partial<Record<FieldKey, unknown>>)[key];
+    if (typeof value === "number") values[key] = String(value);
+  }
+  // Absent means the default pair; a market without pairs traders does not need it.
+  values.pair = market?.pairs?.length !== 0;
+  return values;
 }

@@ -30,7 +30,7 @@ export function TopBar({ children }: { children?: ReactNode }) {
         <Mark />
         <span
           className={`text-figure tracking-[0.02em] whitespace-nowrap ${
-            controls ? "max-xl:sr-only" : "max-sm:sr-only"
+            controls ? "max-xl:landed:sr-only" : "max-sm:sr-only"
           }`}
         >
           <span className="font-medium">Udeshi</span> <span className="text-muted">Markets</span>
@@ -57,7 +57,7 @@ export function TopBar({ children }: { children?: ReactNode }) {
         })}
       </nav>
       {controls && (
-        <div className="flex h-full min-w-0 flex-1 items-center gap-3 md:border-l md:border-line md:pl-3.5">
+        <div className="flex h-full min-w-0 flex-1 items-center gap-3 md:landed:border-l md:border-line md:pl-3.5">
           {children}
         </div>
       )}

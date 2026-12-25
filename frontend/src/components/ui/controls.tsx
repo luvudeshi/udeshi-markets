@@ -1,7 +1,7 @@
 "use client";
 
 import type {
-  ButtonHTMLAttributes,
+  ComponentPropsWithRef,
   InputHTMLAttributes,
   ReactNode,
   SelectHTMLAttributes,
@@ -25,7 +25,7 @@ export function Button({
   className = "",
   type = "button",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone }) {
+}: ComponentPropsWithRef<"button"> & { tone?: Tone }) {
   return (
     <button
       type={type}
