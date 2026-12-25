@@ -155,7 +155,7 @@ describe("search", () => {
     expect(find("leaderboard")).toEqual(["panel-agents"]);
     expect(find("dump")).toEqual(["event-liquidity"]);
     expect(find("trade sell")[0]).toBe("sell");
-    expect(find("p&l")).toEqual(["panel-agents"]);
+    expect(find("p&l")).toEqual(["panel-agents", "panel-analytics"]);
   });
 
   it("puts what starts with the words first, and needs every word", () => {

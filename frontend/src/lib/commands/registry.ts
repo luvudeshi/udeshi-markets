@@ -81,7 +81,24 @@ const EVENTS: readonly { kind: EventKind; title: string; keywords: string; key?:
 const PANELS: readonly { view: View; title: string; keywords: string; key?: Shortcut }[] = [
   { view: "book", title: "Order book", keywords: "depth bids asks", key: "panel-book" },
   { view: "tape", title: "Trade tape", keywords: "executions trades", key: "panel-tape" },
-  { view: "agents", title: "Agents", keywords: "leaderboard p&l profit", key: "panel-agents" },
+  {
+    view: "portfolio",
+    title: "Your portfolio",
+    keywords: "positions fills cash equity",
+    key: "panel-portfolio",
+  },
+  {
+    view: "agents",
+    title: "Leaderboard",
+    keywords: "agents p&l profit traders",
+    key: "panel-agents",
+  },
+  {
+    view: "analytics",
+    title: "Analytics",
+    keywords: "graphs curves p&l spread volatility",
+    key: "panel-analytics",
+  },
   { view: "news", title: "Headlines", keywords: "news feed", key: "panel-headlines" },
 ];
 

@@ -24,11 +24,17 @@ from udeshi_api.compact import CompactStream, Focus
 from udeshi_api.counterparties import Counterparties
 from udeshi_api.errors import ApiError, not_found
 from udeshi_api.events import VisitorEvents, event_fields, input_out
-from udeshi_api.experiment_schemas import AnalyticsOut
+from udeshi_api.experiment_schemas import AnalyticsOut, TimeseriesOut
 from udeshi_api.hub import Message, StreamHub, Subscriber
 from udeshi_api.manual import MANUAL_TRADER_ID as MANUAL_TRADER_ID  # Re-exported.
 from udeshi_api.manual import ManualTrader
-from udeshi_api.participants import STATUS_NAMES, ParticipantViews, news_out, reason_name
+from udeshi_api.participants import (
+    STATUS_NAMES,
+    ParticipantViews,
+    news_out,
+    reason_name,
+    strategy_name,
+)
 from udeshi_api.runner import REST_SECONDS, SLICE_EVENTS, LiveRunner
 from udeshi_api.schemas import (
     AccountFillOut,
@@ -65,6 +71,7 @@ from udeshi_api.serialization import (
     trade_fields,
 )
 from udeshi_api.settings import Settings
+from udeshi_api.timeseries import timeseries_out
 from udeshi_markets import (
     MAX_ORDER_QUANTITY,
     OrderType,
@@ -73,7 +80,7 @@ from udeshi_markets import (
     TimeInForce,
 )
 from udeshi_markets.agents import PopulationConfig, market_simulation
-from udeshi_markets.analytics import MarketObserver, analyze
+from udeshi_markets.analytics import MarketObserver, Timeline, analyze
 from udeshi_markets.simulation import (
     Bar,
     CancelStatus,
@@ -188,6 +195,7 @@ class LiveSession:
         self.formats = [PriceFormat(instrument.tick_size) for instrument in config.instruments]
         self.counterparties = Counterparties(self._simulation, settings.trade_history_limit)
         self.events = VisitorEvents(self._simulation, self.formats)
+        self.timeline = Timeline(self._simulation, strategy_name) if self.has_market else None
         self.observer = self._new_observer()
         self.views = ParticipantViews(self._simulation, self.formats, sharpe=self._sharpe)
         self._last_status: Message | None = None
@@ -274,15 +282,25 @@ class LiveSession:
         """A tape entry with its buyer and seller (the observer's view)."""
         return TradeOut.model_validate(self._trade_fields(trade))
 
-    def trades(self, instrument: int, limit: int) -> list[TradeOut]:
-        """The ``limit`` most recent trades, oldest first."""
-        return [self.trade(t) for t in self._simulation.recorder.trades(instrument, limit)]
+    def trades(
+        self, instrument: int, limit: int, participant_id: int | None = None
+    ) -> list[TradeOut]:
+        """The ``limit`` most recent trades (of one participant's, if given), oldest first."""
+        recorder = self._simulation.recorder
+        if participant_id is None:
+            return [self.trade(t) for t in recorder.trades(instrument, limit)]
+        ids = self.counterparties.trades_of(instrument, participant_id, limit)
+        tape = recorder.trades(instrument, self._settings.trade_history_limit) if ids else ()
+        return [self.trade(t) for t in tape if t.trade_id in ids]
 
     # ---- Analytics ---------------------------------------------------------------------------
     def _new_observer(self) -> MarketObserver | None:
         # One observer for the session's lifetime: the kernel resets it with the simulation. It
-        # keeps only running aggregates, so a long run does not grow it (512 MB instances).
-        return MarketObserver(self._simulation, record=False) if self.has_market else None
+        # keeps only running aggregates and a bounded timeline, so a long run does not grow it
+        # (512 MB instances).
+        if self.timeline is None:
+            return None
+        return MarketObserver(self._simulation, record=False, sink=self.timeline)
 
     def _sharpe(self, participant_id: int) -> float | None:
         # Kept up to date by the observer as samples arrive: the leaderboard's cost does not
@@ -294,11 +312,7 @@ class LiveSession:
         """Market, microstructure and agent metrics so far (needs a market environment)."""
         observer = self.observer
         if observer is None:
-            raise ApiError(
-                status.HTTP_409_CONFLICT,
-                "no_analytics",
-                "analytics need a market: create the simulation with agents or a market",
-            )
+            raise _no_analytics()
         result = analyze(observer)
         return AnalyticsOut(
             time_seconds=to_seconds(self._simulation.now),
@@ -308,6 +322,18 @@ class LiveSession:
             market=list(result.market),
             microstructure=list(result.microstructure),
             agents=list(result.agents),
+        )
+
+    def timeseries(self, symbol: str | None, after: int | None) -> TimeseriesOut:
+        """The course of the run so far (needs a market environment)."""
+        if self.timeline is None:
+            raise _no_analytics()
+        instruments = None if symbol is None else [self.instrument(symbol)]
+        shown = range(len(self.formats)) if instruments is None else instruments
+        return timeseries_out(
+            self.timeline.view(shown, after),
+            self.run,
+            [(self.config.symbols[i], self.formats[i]) for i in shown],
         )
 
     def agent(self, agent_id: int) -> AgentDetailOut:
@@ -892,6 +918,14 @@ class LiveSession:
             self.formats[instrument],
             self._simulation.now,
         )
+
+
+def _no_analytics() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "no_analytics",
+        "analytics need a market: create the simulation with agents or a market",
+    )
 
 
 def _agents_in(population: PopulationConfig) -> AgentsIn:

@@ -100,6 +100,17 @@ export const STRATEGY_LABELS: Record<Strategy, string> = {
   manual: "You",
 };
 
+/** Each strategy's own colour (tokens in globals.css). You are the accent, as everywhere. */
+export const STRATEGY_COLORS: Record<Strategy, string> = {
+  market_maker: "var(--color-strategy-market-maker)",
+  random: "var(--color-strategy-random)",
+  momentum: "var(--color-strategy-momentum)",
+  fundamental: "var(--color-strategy-fundamental)",
+  pairs: "var(--color-strategy-pairs)",
+  environment: "var(--color-rule)",
+  manual: "var(--color-accent)",
+};
+
 const STRATEGY_CODES: Record<Strategy, string> = {
   market_maker: "MM",
   random: "RND",
@@ -109,6 +120,11 @@ const STRATEGY_CODES: Record<Strategy, string> = {
   environment: "ENV",
   manual: "YOU",
 };
+
+/** A strategy's short code, as in its agents' tags. */
+export function strategyCode(strategy: Strategy): string {
+  return STRATEGY_CODES[strategy];
+}
 
 /** A short tag for a participant: MM-1, RND-7, ENV, YOU. */
 export function participantTag(agent: Pick<AgentOut, "id" | "strategy">): string {

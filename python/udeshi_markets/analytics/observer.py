@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 from udeshi_markets._engine import Side
 from udeshi_markets.analytics.running import (
@@ -61,6 +61,27 @@ class TradeRecord(NamedTuple):
     mid_before: float | None  # Ticks (exact: a half tick at most); None if the book was one-sided.
     buyer: int
     seller: int
+
+
+class InstrumentSample(NamedTuple):
+    """One instrument at a sampling instant."""
+
+    mid: float | None  # Ticks; None if a side of the book is empty.
+    spread: int | None  # Ticks.
+    bid_depth: int  # Shares within the top ``depth_levels`` levels.
+    ask_depth: int
+    fundamental: float | None  # Currency.
+    log_return: float | None  # Of the midprice since the previous sample; None across a gap.
+
+
+class SampleSink(Protocol):
+    """Takes every sample as it is measured (a live chart's history is one: timeline.py)."""
+
+    def add(self, now: int, markets: list[InstrumentSample], equity: list[float]) -> None:
+        """``equity`` is every participant's, in the order of ``simulation.participants``."""
+
+    def reset(self) -> None:
+        """The simulation starts over."""
 
 
 @dataclass(slots=True)
@@ -113,6 +134,7 @@ class MarketObserver(SimulationObserver):
         markout_ns: int = 5 * SECOND,
         depth_levels: int = 5,
         record: bool = True,
+        sink: SampleSink | None = None,
     ) -> None:
         if interval_ns <= 0 or markout_ns <= 0 or depth_levels <= 0:
             raise ValueError("interval, markout horizon and depth levels must be positive")
@@ -121,6 +143,7 @@ class MarketObserver(SimulationObserver):
         self.markout_ns = markout_ns
         self.depth_levels = depth_levels
         self.record = record  # Keep the record (times, series, trades) besides the aggregates.
+        self.sink = sink
         self._initialize()
         simulation.add_observer(self)
 
@@ -147,6 +170,8 @@ class MarketObserver(SimulationObserver):
     # ---- From the kernel ------------------------------------------------------------------------
     def on_reset(self) -> None:
         self._initialize()
+        if self.sink is not None:
+            self.sink.reset()
 
     def on_order(self, event: OrderEvent) -> None:
         intent = event.intent
@@ -231,6 +256,8 @@ class MarketObserver(SimulationObserver):
         if self.record:
             self.times.append(now)
         marks: list[float] = []
+        markets: list[InstrumentSample] = []
+        equities: list[float] = []
         for i, series in enumerate(self.series):
             bid, ask = exchange.best_bid(i), exchange.best_ask(i)
             mid = _midpoint(bid, ask)
@@ -245,7 +272,10 @@ class MarketObserver(SimulationObserver):
                 series.bid_depth.append(bid_depth)
                 series.ask_depth.append(ask_depth)
                 series.fundamentals.append(fundamental)
-            self._aggregate_sample(i, mid, spread, bid_depth, ask_depth, fundamental)
+            log_return = self._aggregate_sample(i, mid, spread, bid_depth, ask_depth, fundamental)
+            markets.append(
+                InstrumentSample(mid, spread, bid_depth, ask_depth, fundamental, log_return)
+            )
             marks.append(simulation.mark_float(i) if mid is None else mid)
         for pid, aggregates in self.participant_aggregates.items():
             portfolio = simulation.portfolio(pid)
@@ -257,6 +287,7 @@ class MarketObserver(SimulationObserver):
                     value += worth
                     exposure += abs(worth)
             equity = portfolio.cash_float + value
+            equities.append(equity)
             if self.record:
                 self.equity[pid].append(equity)
                 self.exposure[pid].append(exposure)
@@ -265,6 +296,8 @@ class MarketObserver(SimulationObserver):
             aggregates.exposure.add(exposure)
             if aggregates.max_exposure is None or exposure > aggregates.max_exposure:
                 aggregates.max_exposure = exposure
+        if self.sink is not None:
+            self.sink.add(now, markets, equities)
 
     def _aggregate_sample(
         self,
@@ -274,7 +307,8 @@ class MarketObserver(SimulationObserver):
         bid_depth: int,
         ask_depth: int,
         fundamental: float | None,
-    ) -> None:
+    ) -> float | None:
+        """Returns the midprice's log return since the previous sample."""
         aggregates = self.aggregates[instrument]
         if mid is not None and spread is not None:
             aggregates.two_sided += 1
@@ -289,9 +323,12 @@ class MarketObserver(SimulationObserver):
             aggregates.pricing_error.add(error)
         # A log return needs two consecutive positive midprices: a missing one breaks the series.
         log_mid = None if mid is None or mid <= 0 else deterministic_log(mid)
+        log_return = None
         if log_mid is not None and aggregates.last_log_mid is not None:
-            aggregates.log_returns.add(log_mid - aggregates.last_log_mid)
+            log_return = log_mid - aggregates.last_log_mid
+            aggregates.log_returns.add(log_return)
         aggregates.last_log_mid = log_mid
+        return log_return
 
     @property
     def samples(self) -> int:

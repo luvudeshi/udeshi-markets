@@ -705,6 +705,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/simulations/{simulation_id}/timeseries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Timeseries
+         * @description How the run got where it is, sampled by the live analytics: each market's price, value,
+         *     spread, depth, imbalance and volatility, and each strategy's P&L. At most 513 points however
+         *     long the run.
+         */
+        get: operations["get_timeseries_api_simulations__simulation_id__timeseries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1627,6 +1649,47 @@ export interface components {
             /** Vwap */
             vwap: number | null;
         };
+        /**
+         * MarketSeriesOut
+         * @description One value per time of the series (``null``: undefined there, as a midprice is while one
+         *     side of the book is empty). Prices are those of the moment; spread, depth, imbalance and
+         *     volatility are over the 60 samples up to it.
+         */
+        MarketSeriesOut: {
+            /** Ask Depth */
+            ask_depth: number[];
+            /**
+             * Bid Depth
+             * @description Shares in the best five levels, on average.
+             */
+            bid_depth: number[];
+            /**
+             * Fundamental
+             * @description The hidden value agents never see.
+             */
+            fundamental: (number | null)[];
+            /**
+             * Imbalance
+             * @description (bid - ask) / (bid + ask) of that depth: 1 is all buyers, -1 all sellers.
+             */
+            imbalance: (number | null)[];
+            /** Mid */
+            mid: (number | null)[];
+            /**
+             * Premium Percent
+             * @description How far the midprice is above the fundamental value.
+             */
+            premium_percent: (number | null)[];
+            /** Spread Bps */
+            spread_bps: (number | null)[];
+            /** Symbol */
+            symbol: string;
+            /**
+             * Volatility Per Hour
+             * @description Realized volatility of the midprice, as in the analytics.
+             */
+            volatility_per_hour: (number | null)[];
+        };
         /** MetricSummaryOut */
         MetricSummaryOut: {
             /** Ci High */
@@ -2278,6 +2341,54 @@ export interface components {
              * @default 1
              */
             events?: number;
+        };
+        /** StrategySeriesOut */
+        StrategySeriesOut: {
+            /** Agents */
+            agents: number;
+            /**
+             * Average Pnl
+             * @description Total P&L per agent, at the marks.
+             */
+            average_pnl: number[];
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "random" | "market_maker" | "momentum" | "fundamental" | "pairs" | "manual" | "environment";
+            /**
+             * Total Pnl
+             * @description Of all its agents together. Across the strategies it adds up to zero.
+             */
+            total_pnl: number[];
+        };
+        /**
+         * TimeseriesOut
+         * @description The course of a live run: at most 512 samples ``interval_seconds`` apart, and the
+         *     newest one. Columns: ``times[i]`` goes with entry ``i`` of every other list.
+         */
+        TimeseriesOut: {
+            /**
+             * Interval Seconds
+             * @description Between the points kept. It doubles each time they reach the limit, and every other one goes: ask for the whole series again.
+             */
+            interval_seconds: number;
+            /**
+             * Kept Seconds
+             * @description Time of the last point that stays. Pass it as ``after_seconds`` next time, and replace what you hold after it.
+             */
+            kept_seconds: number | null;
+            /** Markets */
+            markets: components["schemas"]["MarketSeriesOut"][];
+            /**
+             * Run
+             * @description Counts resets: points of different runs do not mix.
+             */
+            run: number;
+            /** Strategies */
+            strategies: components["schemas"]["StrategySeriesOut"][];
+            /** Times */
+            times: number[];
         };
         /** TradeOut */
         TradeOut: {
@@ -3063,6 +3174,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Only trades this participant bought or sold in. */
+                participant_id?: number | null;
                 /** @description Defaults to the active (most recently created) simulation. */
                 simulation_id?: string | null;
             };
@@ -3730,6 +3843,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SimulationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_timeseries_api_simulations__simulation_id__timeseries_get: {
+        parameters: {
+            query?: {
+                /** @description Only this market's curves (default: every market's). */
+                symbol?: string | null;
+                /** @description Only points later than this: ``kept_seconds`` of the last answer. */
+                after_seconds?: number | null;
+            };
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeseriesOut"];
                 };
             };
             /** @description Validation Error */

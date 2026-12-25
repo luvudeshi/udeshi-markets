@@ -24,6 +24,7 @@ const PANEL_TEST_IDS: Record<View, string> = {
   trade: "order-ticket",
   portfolio: "portfolio",
   agents: "leaderboard",
+  analytics: "analytics-charts",
   news: "news",
   markets: "markets",
 };

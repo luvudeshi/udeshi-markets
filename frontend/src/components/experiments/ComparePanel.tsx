@@ -97,11 +97,10 @@ export function ComparePanel({
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
-  // Until the user chooses, compare the selected experiment's first two points.
+  // Until the user chooses, compare the selected experiment's first and last points.
   const a = chosenA ?? (selected === undefined ? null : { id: selected.id, point: 0 });
   const b =
-    chosenB ??
-    (selected === undefined ? null : { id: selected.id, point: Math.min(1, selected.points - 1) });
+    chosenB ?? (selected === undefined ? null : { id: selected.id, point: selected.points - 1 });
   const key = a === null || b === null ? null : `${a.id}:${a.point}|${b.id}:${b.point}`;
   const shown = result !== null && result.key === key ? result.data : null;
 
@@ -122,7 +121,7 @@ export function ComparePanel({
     <Panel
       title="Compare"
       testId="compare-panel"
-      className="md:max-2xl:max-h-[600px]"
+      className="md:max-h-[600px]"
       bodyClassName="flex flex-col"
     >
       <div className="flex flex-col gap-1.5 border-b border-line p-2">

@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-
+import { jitter, niceAxis } from "@/components/ui/scale";
+import { useElementSize } from "@/components/ui/useElementSize";
 import type { ExperimentPointOut, MetricSummaryOut, RunOut } from "@/lib/types";
 
-import { fmtMetric, metricLabel, pointName } from "./format";
-import { jitter, niceAxis } from "./scale";
+import { fmtMetric, metricLabel, pointName, settingShort } from "./format";
 
 const MARGIN = { top: 14, right: 14, bottom: 34, left: 58 };
 const COLORS = {
@@ -20,28 +19,6 @@ const COLORS = {
   dot: "var(--color-text)",
   selected: "var(--color-raised)",
 };
-
-/** The size of an element, kept current as it is resized. */
-function useElementSize() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry === undefined) return;
-      const { width, height } = entry.contentRect;
-      setSize((current) =>
-        current !== null && current.width === width && current.height === height
-          ? current
-          : { width, height },
-      );
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, size };
-}
 
 interface Column {
   point: ExperimentPointOut;
@@ -140,10 +117,12 @@ function Plot({
     plotBottom - ((value - axis.low) / (axis.high - axis.low)) * (plotBottom - plotTop);
   const clampY = (value: number) => Math.min(plotBottom, Math.max(plotTop, y(value)));
   const tick = (value: number) =>
-    value.toLocaleString("en-US", {
-      minimumFractionDigits: axis.decimals,
-      maximumFractionDigits: axis.decimals,
-    });
+    value
+      .toLocaleString("en-US", {
+        minimumFractionDigits: axis.decimals,
+        maximumFractionDigits: axis.decimals,
+      })
+      .replace("-", "−");
 
   return (
     <svg
@@ -301,7 +280,7 @@ function Plot({
                 fill={COLORS.mean}
               />
             )}
-            {!defined && (
+            {!defined && !empty && (
               <text
                 x={center}
                 y={(plotTop + plotBottom) / 2}
@@ -319,7 +298,7 @@ function Plot({
               fill={column.point.point === selectedPoint ? "var(--color-text)" : COLORS.label}
               className="num text-2xs"
             >
-              {truncate(name, Math.max(6, Math.floor(band / 6.8)))}
+              {shortened(column.point, name, Math.max(6, Math.floor(band / 6.8)))}
             </text>
             <text
               x={center}
@@ -348,8 +327,12 @@ function Plot({
   );
 }
 
-function truncate(text: string, length: number): string {
-  return text.length <= length ? text : `${text.slice(0, length - 1)}…`;
+/** A point's name in ``length`` characters: only the value, if one setting is varied. */
+function shortened(point: ExperimentPointOut, name: string, length: number): string {
+  if (name.length <= length) return name;
+  const [only, ...others] = Object.entries(point.parameters);
+  if (only !== undefined && others.length === 0) return settingShort(only[0], only[1]);
+  return `${name.slice(0, length - 1)}…`;
 }
 
 function Legend() {

@@ -74,12 +74,15 @@ async def get_trades(
     symbol: str,
     sessions: Sessions,
     limit: Annotated[int, Query(ge=1, le=1_000)] = 50,
+    participant_id: Annotated[
+        int | None, Query(description="Only trades this participant bought or sold in.")
+    ] = None,
     simulation_id: SimulationId = None,
 ) -> list[TradeOut]:
     """The tape, oldest first, with each trade's buyer and seller: the observer's view (agents
     see an anonymous tape). No order ids."""
     session = sessions.resolve(simulation_id)
-    return session.trades(session.instrument(symbol), limit)
+    return session.trades(session.instrument(symbol), limit, participant_id)
 
 
 @router.get("/{symbol}/history")

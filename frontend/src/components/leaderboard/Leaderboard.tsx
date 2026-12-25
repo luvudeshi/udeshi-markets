@@ -2,12 +2,12 @@
 
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { Panel } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { useRoving } from "@/components/ui/roving";
 import { Segmented } from "@/components/ui/controls";
 import {
   DASH,
+  STRATEGY_COLORS,
   STRATEGY_LABELS,
   fmtInt,
   fmtNumber,
@@ -15,7 +15,9 @@ import {
   fmtSigned,
   participantTag,
   signClass,
+  strategyCode,
 } from "@/lib/format";
+import { useWatch, useWatchedId } from "@/components/watch/watch-store";
 import { useTerminal } from "@/lib/stream/store";
 import type { AgentOut, Strategy } from "@/lib/types";
 
@@ -31,18 +33,13 @@ import {
 } from "./sort";
 
 const TRADING: readonly Strategy[] = ["market_maker", "random", "momentum", "fundamental", "pairs"];
-type Filter = "all" | Strategy;
+export type StrategyFilter = "all" | Strategy;
 
 const TH =
   "sticky top-0 z-10 h-6 bg-panel px-2 label-caps shadow-[inset_0_-1px_0_var(--color-line)]";
 
 /** Columns a narrow panel (a phone's) leaves out; the detail has them. */
 const WIDER = "hidden @md:table-cell";
-
-/** A strategy's short code, as in the agent tags (MM, RND, …). */
-function codeOf(strategy: Strategy): string {
-  return participantTag({ id: 0, strategy }).split("-")[0] ?? strategy;
-}
 
 /** Non-zero positions in instrument order: "ACME +12 · NOVA −3". */
 function inventory(agent: AgentOut, symbols: readonly string[]): string {
@@ -52,24 +49,52 @@ function inventory(agent: AgentOut, symbols: readonly string[]): string {
   return held.length === 0 ? DASH : held.join(" · ");
 }
 
+/** The strategies that have agents in this market. */
+function usePresent(): Strategy[] {
+  const agents = useTerminal((state) => state.agents);
+  return useMemo(
+    () => TRADING.filter((strategy) => agents.some((agent) => agent.strategy === strategy)),
+    [agents],
+  );
+}
+
+/** Chooses the strategy the leaderboard lists. */
+export function LeaderboardFilter({
+  value,
+  onChange,
+}: {
+  value: StrategyFilter;
+  onChange: (value: StrategyFilter) => void;
+}) {
+  const present = usePresent();
+  if (present.length < 2) return null;
+  return (
+    <Segmented<StrategyFilter>
+      label="Strategy filter"
+      options={["all", ...present]}
+      value={value !== "all" && present.includes(value) ? value : "all"}
+      onChange={onChange}
+      format={(option) => (option === "all" ? "All" : strategyCode(option))}
+    />
+  );
+}
+
 /**
  * Every participant's standing, as the backend values it at the current marks, sortable by
  * performance. The visitor's own row stays on top, with its rank. Selecting a row opens the
  * participant's detail.
  */
-export function Leaderboard({ className = "" }: { className?: string }) {
+export function Leaderboard({ filter }: { filter: StrategyFilter }) {
   const simulationId = useTerminal((state) => state.simulationId);
   const agents = useTerminal((state) => state.agents);
   const symbols = useTerminal((state) => state.symbols);
   const [order, setOrder] = useState<SortOrder>(DEFAULT_ORDER);
-  const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<{ simulationId: string; agentId: number } | null>(null);
 
-  const present = useMemo(
-    () => TRADING.filter((strategy) => agents.some((agent) => agent.strategy === strategy)),
-    [agents],
-  );
-  const activeFilter: Filter = filter !== "all" && present.includes(filter) ? filter : "all";
+  const watchedId = useWatchedId();
+  const present = usePresent();
+  const activeFilter: StrategyFilter =
+    filter !== "all" && present.includes(filter) ? filter : "all";
   const [rows, rankOf] = useMemo(() => {
     const sorted = sortAgents(
       activeFilter === "all" ? agents : agents.filter((a) => a.strategy === activeFilter),
@@ -121,22 +146,7 @@ export function Leaderboard({ className = "" }: { className?: string }) {
   };
 
   return (
-    <Panel
-      title="Leaderboard"
-      className={className}
-      testId="leaderboard"
-      actions={
-        present.length > 1 ? (
-          <Segmented<Filter>
-            label="Strategy filter"
-            options={["all", ...present]}
-            value={activeFilter}
-            onChange={setFilter}
-            format={(value) => (value === "all" ? "All" : codeOf(value))}
-          />
-        ) : undefined
-      }
-    >
+    <div className="h-full overflow-auto lg:overscroll-contain" data-testid="leaderboard">
       {agents.length === 0 ? (
         <SkeletonRows
           rows={14}
@@ -173,6 +183,7 @@ export function Leaderboard({ className = "" }: { className?: string }) {
           <tbody {...roving.group}>
             {rows.map((agent) => {
               const you = agent.strategy === "manual";
+              const watched = agent.id === watchedId;
               return (
                 <tr
                   key={agent.id}
@@ -185,7 +196,7 @@ export function Leaderboard({ className = "" }: { className?: string }) {
                   onKeyDown={(event) => onKey(event, agent.id)}
                   // Clear of the sticky header when the arrow keys scroll it into view,
                   // and of the visitor's own, which stays under it.
-                  className={`h-(--row-tap) cursor-pointer border-b border-line/40 hover:bg-hover ${
+                  className={`group h-(--row-tap) cursor-pointer border-b border-line/40 hover:bg-hover ${
                     you
                       ? "sticky top-6 z-10 bg-raised shadow-[inset_2px_0_0_var(--color-accent),0_1px_0_var(--color-line-strong)] touch:top-11"
                       : "scroll-mt-[calc(1.5rem+var(--row-tap))] touch:scroll-mt-22"
@@ -195,7 +206,37 @@ export function Leaderboard({ className = "" }: { className?: string }) {
                     {rankOf.get(agent.id) ?? ""}
                   </td>
                   <td className={`num px-2 font-medium ${you ? "text-accent" : "text-text"}`}>
-                    {participantTag(agent)}
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className="size-1.5 shrink-0 rounded-full"
+                        style={{ background: STRATEGY_COLORS[agent.strategy] }}
+                        aria-hidden="true"
+                      />
+                      {participantTag(agent)}
+                      {/* With a mouse. The keyboard and a finger find the same in the detail. */}
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        title={watched ? "Stop watching" : "Mark its trades on the chart and tape"}
+                        aria-label={`${watched ? "Stop watching" : "Watch"} ${participantTag(agent)}`}
+                        aria-pressed={watched}
+                        data-testid="row-watch"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (watched) useWatch.getState().stop();
+                          else if (simulationId !== null) {
+                            useWatch.getState().watch(simulationId, agent);
+                          }
+                        }}
+                        className={`ml-auto rounded-[2px] px-1 font-sans text-2xs font-normal touch:hidden ${
+                          watched
+                            ? "bg-info-soft text-info"
+                            : "text-muted opacity-0 group-hover:opacity-100 hover:bg-line-strong hover:text-text"
+                        }`}
+                      >
+                        {watched ? "Watching" : "Watch"}
+                      </button>
+                    </span>
                   </td>
                   <td className="hidden px-2 text-muted @xl:table-cell">
                     {STRATEGY_LABELS[agent.strategy]}
@@ -231,6 +272,6 @@ export function Leaderboard({ className = "" }: { className?: string }) {
           onClose={() => setOpen(null)}
         />
       )}
-    </Panel>
+    </div>
   );
 }

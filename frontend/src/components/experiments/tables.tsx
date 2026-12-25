@@ -6,7 +6,7 @@ import { Empty } from "@/components/ui/Panel";
 import { useRoving } from "@/components/ui/roving";
 import type { ExperimentPointOut } from "@/lib/types";
 
-import { fmtMetric, metricLabel, pointName } from "./format";
+import { fmtMetric, metricLabel, pointName, settingName, settingValue } from "./format";
 
 const TH = "label-caps sticky top-0 z-10 bg-panel px-2 py-1 text-right font-medium first:text-left";
 const TD = "num px-2 py-[3px] touch:py-2.5 text-right whitespace-nowrap";
@@ -57,7 +57,7 @@ export function PointsTable({
           ) : (
             parameterNames.map((name) => (
               <Th key={name} title={name}>
-                {name.slice(name.lastIndexOf(".") + 1).replaceAll("_", " ")}
+                {settingName(name)}
               </Th>
             ))
           )}
@@ -92,7 +92,9 @@ export function PointsTable({
               ) : (
                 parameterNames.map((name) => (
                   <td key={name} className={TD}>
-                    {point.parameters[name] ?? "—"}
+                    {name === "order_latency_ns"
+                      ? settingValue(name, point.parameters[name] ?? 0)
+                      : (point.parameters[name] ?? "—")}
                   </td>
                 ))
               )}

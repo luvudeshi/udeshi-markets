@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DASH } from "@/lib/format";
 import { fmtDifference, fmtMetric, fmtP, isActive, metricLabel, pointName } from "./format";
-import { jitter, niceAxis } from "./scale";
+import { jitter, niceAxis } from "@/components/ui/scale";
 
 describe("experiment formatting", () => {
   it("names the backend's metrics", () => {
@@ -34,7 +34,9 @@ describe("experiment formatting", () => {
         label: "x [population.market_makers=3]",
         parameters: { "population.market_makers": 3, "environment.volatility": 0.04 },
       }),
-    ).toBe("market_makers=3, volatility=0.04");
+    ).toBe("3 market makers, volatility 0.04");
+    const none = { "environment.news_per_hour": 0 };
+    expect(pointName({ label: "x", parameters: none })).toBe("no announcements an hour");
   });
 
   it("knows which experiments are still active", () => {

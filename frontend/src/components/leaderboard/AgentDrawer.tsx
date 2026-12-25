@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "@/components/ui/controls";
+import { useWatch, useWatchedId } from "@/components/watch/watch-store";
 import { useApi } from "@/lib/api-context";
 import {
   DASH,
@@ -95,6 +96,7 @@ export function AgentDrawer({
       ),
     ),
   );
+  const watching = useWatchedId() === agentId;
   const dialog = useRef<HTMLDialogElement>(null);
 
   const detail = usePoll<AgentDetailOut>(
@@ -137,7 +139,7 @@ export function AgentDrawer({
       <div className="flex h-full flex-col">
         <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line px-3 touch:h-12 touch:pr-1">
           <h2 id="agent-drawer-title" className="flex min-w-0 items-baseline gap-2">
-            <span className="num text-figure font-medium text-text">
+            <span className="num text-figure font-medium whitespace-nowrap text-text">
               {agent === undefined ? `#${agentId}` : participantTag(agent)}
             </span>
             {agent !== undefined && (
@@ -147,11 +149,25 @@ export function AgentDrawer({
             )}
           </h2>
           <Button
-            tone="ghost"
             className="ml-auto"
-            onClick={onClose}
-            aria-label="Close agent detail"
+            aria-disabled={agent === undefined}
+            title={
+              watching
+                ? "Stop marking its trades"
+                : "Mark its trades on the chart and the tape, and close this"
+            }
+            data-testid="agent-watch"
+            onClick={() => {
+              if (watching) useWatch.getState().stop();
+              else if (agent !== undefined) {
+                useWatch.getState().watch(simulationId, agent);
+                onClose();
+              }
+            }}
           >
+            {watching ? "Stop watching" : "Watch trades"}
+          </Button>
+          <Button tone="ghost" onClick={onClose} aria-label="Close agent detail">
             Close <span className="text-faint touch:hidden">Esc</span>
           </Button>
         </header>

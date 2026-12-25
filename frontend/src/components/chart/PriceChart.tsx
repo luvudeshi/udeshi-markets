@@ -22,6 +22,9 @@ import { eventLabel } from "@/components/news/events";
 import { Panel } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/controls";
 import { useFlash } from "@/components/ui/useFlash";
+import { useFollowWatched } from "@/components/watch/useFollowWatched";
+import { WatchChip } from "@/components/watch/WatchChip";
+import { useWatchedId, useWatchedTrades } from "@/components/watch/watch-store";
 import { useApi } from "@/lib/api-context";
 import {
   DASH,
@@ -195,6 +198,10 @@ export function PriceChart({ className = "" }: { className?: string }) {
     [starts, interval, trades],
   );
 
+  const watchedId = useWatchedId();
+  useFollowWatched(symbol);
+  const watchedTrades = useWatchedTrades(symbol);
+
   // ---- The chart: created once, fed by the effects below ---------------------------------
   const container = useRef<HTMLDivElement>(null);
   const parts = useRef<ChartParts | null>(null);
@@ -356,6 +363,13 @@ export function PriceChart({ className = "" }: { className?: string }) {
     const top = labelled ? 0.2 : SCALE_MARGINS.top;
     parts.current?.candles.priceScale().applyOptions({ scaleMargins: { ...SCALE_MARGINS, top } });
   }, [labelled]);
+  useEffect(() => {
+    parts.current?.prints.setWatched(
+      watchedId === null || watchedTrades === null
+        ? null
+        : { id: watchedId, trades: watchedTrades },
+    );
+  }, [watchedId, watchedTrades]);
 
   // ---- Legend: the bar under the crosshair, else the newest ------------------------------
   const legendBar =
@@ -482,6 +496,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
         </div>
         <div className="relative min-h-0 flex-1">
           <div ref={container} className="absolute inset-0" />
+          <WatchChip symbol={symbol} trades={watchedTrades?.length ?? 0} />
           {overlay !== null && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center text-muted">
               {overlay}

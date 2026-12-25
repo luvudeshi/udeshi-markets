@@ -32,6 +32,7 @@ import type {
   SimulationCreate,
   SimulationCreatedOut,
   SimulationOut,
+  TimeseriesOut,
   TradeOut,
 } from "./types";
 
@@ -106,11 +107,20 @@ export interface Api {
   presets(): Promise<PresetOut[]>;
   /** Causes an event in the market: news, a hidden shock, a forced order, a volatile spell. */
   causeEvent(id: string, event: EventIn): Promise<EventOut>;
+  /** One market's curves and every strategy's P&L; only the points after ``after``, if given. */
+  timeseries(id: string, symbol: string, after?: number): Promise<TimeseriesOut>;
 
   markets(simulationId: string): Promise<MarketOut[]>;
   market(simulationId: string, symbol: string): Promise<MarketDetailOut>;
   orderBook(simulationId: string, symbol: string, depth: number): Promise<OrderBookOut>;
   trades(simulationId: string, symbol: string, limit: number): Promise<TradeOut[]>;
+  /** The trades one participant was a side of. */
+  tradesOf(
+    simulationId: string,
+    symbol: string,
+    participantId: number,
+    limit: number,
+  ): Promise<TradeOut[]>;
   history(
     simulationId: string,
     symbol: string,
@@ -213,6 +223,8 @@ export function createApi(baseUrl: string): Api {
     inputs: (id) => get(`/api/simulations/${id}/inputs`),
     presets: () => get("/api/presets"),
     causeEvent: (id, event) => post(`/api/simulations/${id}/events`, event),
+    timeseries: (id, symbol, after) =>
+      get(`/api/simulations/${id}/timeseries`, { symbol, after_seconds: after }),
 
     markets: (simulationId) => get("/api/markets", sim(simulationId)),
     market: (simulationId, symbol) => get(symbolPath(symbol), sim(simulationId)),
@@ -220,6 +232,12 @@ export function createApi(baseUrl: string): Api {
       get(`${symbolPath(symbol)}/orderbook`, { ...sim(simulationId), depth }),
     trades: (simulationId, symbol, limit) =>
       get(`${symbolPath(symbol)}/trades`, { ...sim(simulationId), limit }),
+    tradesOf: (simulationId, symbol, participantId, limit) =>
+      get(`${symbolPath(symbol)}/trades`, {
+        ...sim(simulationId),
+        participant_id: participantId,
+        limit,
+      }),
     history: (simulationId, symbol, intervalSeconds, { limit, after }) =>
       get(`${symbolPath(symbol)}/history`, {
         ...sim(simulationId),

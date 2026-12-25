@@ -17,7 +17,7 @@ export function ExperimentList({
   onSelect: (id: string) => void;
 }) {
   if (experiments.length === 0) {
-    return <Empty>No experiments yet. Configure one above and run it.</Empty>;
+    return <Empty>No experiments yet. Ask a question above, or design your own.</Empty>;
   }
   return (
     <ul className="divide-y divide-line" aria-label="Experiments">
@@ -50,7 +50,7 @@ export function ExperimentList({
               <div className="num flex justify-between text-2xs text-muted">
                 <span>{experiment.id}</span>
                 <span>
-                  {experiment.points} {experiment.points === 1 ? "point" : "points"} ·{" "}
+                  {experiment.points} {experiment.points === 1 ? "setting" : "settings"} ·{" "}
                   {fmtClock(experiment.created_at)}
                 </span>
               </div>

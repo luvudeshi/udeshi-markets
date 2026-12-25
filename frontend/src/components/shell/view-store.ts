@@ -1,20 +1,24 @@
 /**
  * Which panels are in front where they do not all fit. A phone shows one at a time under the
- * chart; a tablet shows one of agents, news and markets, and one of tape, ticket and portfolio; a
- * desktop shows everything, with those three sharing a panel until there is room for a fourth
- * column, which takes the tape.
+ * chart; a tablet shows one of agents, analytics, news and markets, and one of tape, ticket and
+ * portfolio; a desktop shows everything, with the leaderboard and the analytics sharing a panel, and
+ * those three another until there is room for a fourth column, which takes the tape.
  */
 import { create } from "zustand";
 
-export type View = "book" | "tape" | "trade" | "portfolio" | "agents" | "news" | "markets";
+export type View =
+  "book" | "tape" | "trade" | "portfolio" | "agents" | "analytics" | "news" | "markets";
 export type ExecutionView = Extract<View, "tape" | "trade" | "portfolio">;
-export type SideView = Extract<View, "agents" | "news" | "markets">;
+export type SideView = Extract<View, "agents" | "analytics" | "news" | "markets">;
+export type StandingView = Extract<View, "agents" | "analytics">;
 
 interface ViewStore {
   /** The panel a phone shows. */
   view: View;
   /** The tape, the ticket or the portfolio, where they share a panel. */
   execution: ExecutionView;
+  /** The leaderboard or the analytics, where they share a panel. */
+  standing: StandingView;
   /** The panel a tablet shows beside the tape. */
   side: SideView;
   /** Brings a panel to the front, whatever the screen: the one call other code needs. */
@@ -24,10 +28,12 @@ interface ViewStore {
 export const useView = create<ViewStore>()((set) => ({
   view: "book",
   execution: "tape",
+  standing: "agents",
   side: "agents",
   show: (view) => {
     if (view === "tape" || view === "trade" || view === "portfolio") set({ view, execution: view });
     else if (view === "book") set({ view });
+    else if (view === "agents" || view === "analytics") set({ view, side: view, standing: view });
     else set({ view, side: view });
   },
 }));

@@ -49,6 +49,9 @@ export type EventIn =
 export type EventKind = EventOut["type"];
 
 export type AnalyticsOut = Schemas["AnalyticsOut"];
+export type TimeseriesOut = Schemas["TimeseriesOut"];
+export type MarketSeriesOut = Schemas["MarketSeriesOut"];
+export type StrategySeriesOut = Schemas["StrategySeriesOut"];
 export type MarketMetrics = Schemas["MarketMetrics"];
 export type MicrostructureMetrics = Schemas["MicrostructureMetrics"];
 export type AgentMetrics = Schemas["AgentMetrics"];

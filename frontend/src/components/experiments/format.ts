@@ -84,14 +84,63 @@ export function fmtP(value: number | null | undefined): string {
   return value < 1e-4 ? "<0.0001" : fmtNumber(value, 4);
 }
 
-/** A sweep point by its parameters: "market_makers=3, volatility=0.04" (the path's last part),
- * or the backend's label for an experiment without a sweep. */
+interface Setting {
+  /** In a list of settings, and as a table's heading. */
+  name: string;
+  /** One value of it in words. */
+  value: (value: number) => string;
+}
+
+const counted = (name: string, noun: string): Setting => ({
+  name,
+  value: (count) => `${count === 0 ? "no" : count} ${count === 1 ? noun : `${noun}s`}`,
+});
+const named = (name: string): Setting => ({
+  name,
+  value: (value) => `${name.toLowerCase()} ${value}`,
+});
+const hourly = (name: string, noun: string): Setting => ({
+  name,
+  value: (rate) => `${rate === 0 ? "no" : rate} ${rate === 1 ? noun : `${noun}s`} an hour`,
+});
+
+/** The settings an experiment can vary (ExperimentIn.sweep paths), in words. */
+export const SETTINGS: Record<string, Setting> = {
+  "population.market_makers": counted("Market makers", "market maker"),
+  "population.random_traders": counted("Random traders", "random trader"),
+  "population.momentum_traders": counted("Momentum traders", "momentum trader"),
+  "population.fundamental_traders": counted("Fundamental traders", "fundamental trader"),
+  "population.pairs_traders": counted("Pairs traders", "pairs trader"),
+  "population.order_frequency": named("Order frequency"),
+  "environment.volatility": named("Volatility"),
+  "environment.news_per_hour": hourly("News an hour", "announcement"),
+  "environment.news_impact": named("News impact"),
+  "environment.shocks_per_hour": hourly("Shocks an hour", "shock"),
+  "environment.liquidity_shocks_per_hour": hourly("Forced orders an hour", "forced order"),
+  order_latency_ns: {
+    name: "Order delay",
+    value: (ns) => (ns === 0 ? "no delay" : `${ns / 1e6} ms of delay`),
+  },
+};
+
+export function settingName(path: string): string {
+  return SETTINGS[path]?.name ?? path.slice(path.lastIndexOf(".") + 1).replaceAll("_", " ");
+}
+
+export function settingValue(path: string, value: number): string {
+  return SETTINGS[path]?.value(value) ?? `${settingName(path)} ${value}`;
+}
+
+/** A value where there is no room for the setting's name. */
+export function settingShort(path: string, value: number): string {
+  return path === "order_latency_ns" ? `${value / 1e6} ms` : String(value);
+}
+
+/** A sweep point by its settings: "3 market makers, volatility 0.04". */
 export function pointName(point: { label: string; parameters: Record<string, number> }): string {
   const entries = Object.entries(point.parameters);
   if (entries.length === 0) return "all runs";
-  return entries
-    .map(([path, value]) => `${path.slice(path.lastIndexOf(".") + 1)}=${value}`)
-    .join(", ");
+  return entries.map(([path, value]) => settingValue(path, value)).join(", ");
 }
 
 export const ACTIVE_STATUSES: ReadonlySet<ExperimentStatus> = new Set(["queued", "running"]);
