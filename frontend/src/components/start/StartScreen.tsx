@@ -95,8 +95,6 @@ function PresetTile({
       data-testid="preset"
       data-preset={preset.id}
       aria-disabled={busy}
-      aria-describedby={`preset-${preset.id}`}
-      aria-label={`Open: ${preset.name}`}
       onClick={onOpen}
       className={`group flex flex-col gap-1.5 bg-panel p-3.5 text-left transition-colors hover:bg-hover ${chosen ? "bg-hover" : ""}`}
     >
@@ -106,9 +104,7 @@ function PresetTile({
           {chosen ? "Opening…" : "Open"}
         </span>
       </span>
-      <span id={`preset-${preset.id}`} className="leading-relaxed text-muted">
-        {preset.summary}
-      </span>
+      <span className="leading-relaxed text-muted">{preset.summary}</span>
     </button>
   );
 }
@@ -209,7 +205,7 @@ export function StartScreen() {
                 data-testid="quick-start"
                 aria-disabled={wanted !== null && ready}
                 onClick={() => choose(FIRST)}
-                className="h-11 px-7 text-figure touch:h-13"
+                className="h-11 min-w-40 px-7 text-figure touch:h-13"
               >
                 {wanted === FIRST ? "Opening…" : "Open the market"}
               </Button>

@@ -149,7 +149,7 @@ function StepCard({ index, step, watching }: { index: number; step: Step; watchi
           if (event.key === "ArrowLeft" && index > 0) go(index - 1);
         }}
         className="fixed z-40 flex w-80 max-w-[calc(100vw-24px)] flex-col gap-2 border border-line-strong bg-raised p-4 shadow-[0_16px_48px_rgb(0_0_0/0.7)] transition-[top,left] duration-200 ease-out max-md:w-[calc(100vw-24px)]"
-        style={placed === null ? { visibility: "hidden", top: 0, left: 0 } : { ...placed.card }}
+        style={placed === null ? { opacity: 0, top: 0, left: 0 } : { ...placed.card }}
       >
         <h2 className="text-figure font-medium">{step.title}</h2>
         <p id="tour-text" className="leading-relaxed text-muted" aria-live="polite">

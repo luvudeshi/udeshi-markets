@@ -316,7 +316,7 @@ export function SimulationControls() {
             data-testid="share"
             title="Copy a link to this market"
             onClick={() => void share()}
-            className="max-xl:hidden narrow:hidden"
+            className="max-[85rem]:hidden narrow:hidden"
           >
             Share
           </Button>

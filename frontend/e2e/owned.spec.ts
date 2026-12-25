@@ -23,6 +23,7 @@ test("the visitor who opened a market runs it; everybody else watches", async ({
   await page.getByTestId("sim-pause").click();
   await expect(page.getByTestId("sim-state")).toHaveText("paused");
   await page.getByTestId("sim-step").click();
+  await expect(page.getByTestId("sim-step")).toHaveAttribute("aria-disabled", "false"); // Done.
   await page.getByTestId("sim-speed").getByRole("radio", { name: "5×", exact: true }).click();
   await expect.poll(async () => (await state()).speed).toBe(5);
   await page.getByRole("tab", { name: "Order entry" }).click();

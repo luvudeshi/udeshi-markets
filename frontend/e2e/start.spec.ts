@@ -337,49 +337,59 @@ test("storage that is refused costs nothing but the memory of it", async ({ page
   expect(errors).toEqual([]);
 });
 
-test("a restarted server is waited for, and has lost the market", async ({ page }) => {
-  test.setTimeout(120_000);
-  const port = Number(new URL(API_URL).port) + 7;
-  const url = `http://127.0.0.1:${port}`;
-  const serve = async () => {
-    const child = spawn("uv", ["run", "--no-sync", "python", "-m", "udeshi_api"], {
-      cwd: "..",
-      detached: true,
-      stdio: "ignore",
-      env: { ...process.env, UDESHI_PORT: String(port), UDESHI_CORS_ORIGINS: "*" },
-    });
-    await expect
-      .poll(() =>
-        fetch(`${url}/api/health`).then(
-          (response) => response.ok,
-          () => false,
-        ),
-      )
-      .toBe(true);
-    return () => process.kill(-child.pid!, "SIGKILL");
+/** Starts a server of the test's own, answers once it does, and returns how to kill it. */
+async function serve(command: string[], url: string, env: Record<string, string>, cwd = ".") {
+  const [name, ...options] = command;
+  const child = spawn(name!, options, {
+    cwd,
+    detached: true, // With whatever it starts, so that all of it can be killed.
+    stdio: "ignore",
+    env: { ...process.env, ...env },
+  });
+  const answers = () =>
+    fetch(url).then(
+      (response) => response.ok,
+      () => false,
+    );
+  await expect.poll(answers, { timeout: 60_000 }).toBe(true);
+  return () => {
+    process.kill(-child.pid!, "SIGKILL");
   };
-  let kill = await serve();
+}
+
+test("a restarted server is waited for, and has lost the market", async ({ page, baseURL }) => {
+  test.setTimeout(180_000);
+  const api = `http://127.0.0.1:${Number(new URL(API_URL).port) + 7}`;
+  const web = `http://127.0.0.1:${Number(new URL(baseURL!).port) + 7}`;
+  const startApi = () =>
+    serve(
+      ["uv", "run", "--no-sync", "python", "-m", "udeshi_api"],
+      `${api}/api/health`,
+      { UDESHI_PORT: new URL(api).port, UDESHI_CORS_ORIGINS: web },
+      "..",
+    );
+  const port = new URL(web).port;
+  const stopWeb = await serve(
+    ["npm", "run", "start", "--", "--port", port, "--hostname", "127.0.0.1"],
+    web,
+    { UDESHI_API_URL: api },
+  );
+  let stopApi = await startApi();
   try {
-    // The page is the one under test; only the address of its API is another.
-    await page.route(/\/(\?.*)?$/, async (route) => {
-      if (route.request().resourceType() !== "document") return route.continue();
-      const response = await route.fetch();
-      const body = (await response.text()).replaceAll(API_URL, url);
-      await route.fulfill({ response, body });
-    });
-    await page.goto("/");
+    await page.goto(web);
     await page.getByTestId("quick-start").click();
     await expect(page.getByTestId("sim-state")).toHaveText("running");
     await expect(page.getByTestId("stage")).toHaveCount(0);
-    kill();
+    stopApi();
     await expect(page.getByTestId("lost-banner")).toContainText("Connection lost");
-    kill = await serve();
+    stopApi = await startApi();
     const card = page.getByTestId("gone");
     await expect(card).toBeVisible();
     await card.getByRole("button", { name: "Open a new market" }).click();
     await live(page);
     await expect(page.getByTestId("sim-state")).toHaveText("running");
   } finally {
-    kill();
+    stopApi();
+    stopWeb();
   }
 });

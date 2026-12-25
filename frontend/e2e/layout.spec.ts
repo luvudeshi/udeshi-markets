@@ -117,6 +117,17 @@ test.describe("on a phone", () => {
     }
   });
 
+  test("the start screen fits, with finger-sized ways in", async ({ page, request }) => {
+    await createSimulation(request, { ...SMALL_MARKET, speed: 1 });
+    await lifecycle(request, new URL(latestMarket(), API_URL).searchParams.get("sim")!, "start");
+    await page.goto("/");
+    await expect(page.getByTestId("quick-start")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("preset").first()).toBeVisible();
+    await expect(page.getByTestId("running-market").first()).toBeVisible();
+    expect(await smallTargets(page, 44)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  });
+
   test("a chip selects a market, and the menu holds the rest", async ({ page, request }) => {
     const simulation = await steppedMarket(request, 8_000);
     await openTerminal(page);
@@ -214,6 +225,10 @@ test("the top bar does not move while the page loads", async ({ page, request })
   await page.route(/\/api\//, async (route) => {
     await answered;
     await route.continue();
+  });
+  await page.routeWebSocket(/\/stream/, async (socket) => {
+    await answered;
+    socket.connectToServer();
   });
   await page.goto(latestMarket());
   const places = () =>
@@ -551,6 +566,10 @@ test("the pages pass axe's WCAG A and AA rules", async ({ page, request }) => {
   expect(await violations(page)).toEqual([]);
   await page.goto("/experiments");
   await expect(page.getByTestId("experiment-form")).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await page.goto("/");
+  await expect(page.getByTestId("preset").first()).toBeVisible();
+  await page.waitForTimeout(1_000); // The drawing grows in.
   expect(await violations(page)).toEqual([]);
 });
 
