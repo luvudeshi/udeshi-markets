@@ -113,6 +113,32 @@ test.describe("on a phone", () => {
     }
   });
 
+  test("a finger that rested on the chart can still scroll the page", async ({ page, request }) => {
+    await page.setViewportSize({ width: 375, height: 553 });
+    await steppedMarket(request, 8_000);
+    await openTerminal(page);
+    await expect(page.getByTestId("book-bid-row").first()).toBeAttached();
+    const session = await page.context().newCDPSession(page);
+    const box = (await page.getByTestId("chart").boundingBox())!;
+    const y = box.y + box.height / 2;
+    // Held long enough for the chart to follow the finger with its crosshair.
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: 150, y }],
+    });
+    await page.waitForTimeout(400);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await session.send("Input.synthesizeScrollGesture", {
+      x: 150,
+      y,
+      yDistance: -90,
+      gestureSourceType: "touch",
+    });
+    await expect
+      .poll(() => page.locator("main").evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0);
+  });
+
   test("a chip selects a market, and the menu holds the rest", async ({ page, request }) => {
     const simulation = await steppedMarket(request, 8_000);
     await openTerminal(page);

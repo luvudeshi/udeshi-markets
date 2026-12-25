@@ -9,6 +9,7 @@ import {
   type ChartOptions,
   type DeepPartial,
   type Time,
+  TrackingModeExitMode,
 } from "lightweight-charts";
 
 import { fmtSimTime } from "@/lib/format";
@@ -91,6 +92,9 @@ export function chartOptions(): DeepPartial<ChartOptions> {
     },
     // A finger moving up or down scrolls the page, where it can; sideways pans the chart.
     handleScroll: { vertTouchDrag: false },
+    // A finger held still moves the crosshair, until it lifts. (By default the crosshair stays
+    // with the chart until the next tap, and until then no swipe on it scrolls the page.)
+    trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
     localization: { locale: "en-US", timeFormatter: simTime },
   };
 }
