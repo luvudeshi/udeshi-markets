@@ -31,10 +31,40 @@ describe("the shared simulations", () => {
     expect(api.listSimulations).toHaveBeenCalledTimes(1);
     expect(await loadSimulation(asApi(api), "a", 1_000)).toEqual(simulation("a"));
     expect(api.getSimulation).not.toHaveBeenCalled();
-    expect(await loadSimulation(asApi(api), "a", -1)).toEqual(simulation("a", "paused"));
+    expect(await loadSimulation(asApi(api), "a", 0)).toEqual(simulation("a", "paused"));
     expect(useSimulations.getState().details.a?.state).toBe("paused");
     await loadSimulations(asApi(api)); // Later: a new request.
     expect(api.listSimulations).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not answer a change with a request made before it", async () => {
+    const answers: ((list: SimulationOut[]) => void)[] = [];
+    const api = fakeApi(() => new Promise((resolve) => answers.push(resolve)));
+    const before = loadSimulations(asApi(api));
+    const after = loadSimulations(asApi(api), 1); // "b" was created meanwhile.
+    expect(loadSimulations(asApi(api), 1)).toBe(after);
+    expect(api.listSimulations).toHaveBeenCalledTimes(2);
+    answers[1]?.([simulation("a", "stopped"), simulation("b")]);
+    await after;
+    answers[0]?.([simulation("a")]); // The older answer comes last, and is not kept.
+    await before;
+    const { list, details } = useSimulations.getState();
+    expect(list?.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect(details.a?.state).toBe("stopped");
+  });
+
+  it("asks again for details when something happened during a request", async () => {
+    const answers: ((simulation: SimulationOut) => void)[] = [];
+    const api = fakeApi(() => Promise.resolve([]));
+    api.getSimulation.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const first = loadSimulation(asApi(api), "a", 0, "trade 1");
+    const second = loadSimulation(asApi(api), "a", 0, "trade 2");
+    expect(answers).toHaveLength(2);
+    answers[1]?.(simulation("a", "paused"));
+    answers[0]?.(simulation("a", "created"));
+    expect((await second).state).toBe("paused");
+    await first;
+    expect(useSimulations.getState().details.a?.state).toBe("paused");
   });
 
   it("uses the request made before the application loaded, once", async () => {

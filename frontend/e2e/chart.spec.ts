@@ -184,6 +184,52 @@ test("changing symbol or interval never blanks the chart or drops bars", async (
   expect(Object.keys(most)).toEqual(expect.arrayContaining(["ACME|5", "NOVA|5", "NOVA|15"]));
 });
 
+test("on a slow link no candles stand under another name, and no bar is taken back", async ({
+  page,
+  request,
+}) => {
+  const { id } = await steppedMarket(request, 8_000);
+  // The stream arrives half a second late, so the history endpoint's answers overtake it.
+  await page.routeWebSocket(/\/stream/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      setTimeout(() => socket.send(message), 500);
+    });
+  });
+  await page.goto("/");
+  const chart = page.getByTestId("chart");
+  const title = page.locator("section").filter({ has: chart }).locator("header");
+  const book = page.getByTestId("orderbook");
+  await expect(chart).toHaveAttribute("data-symbol", "ACME");
+  await page.locator('[data-testid="market-row"][data-symbol="NOVA"]').click();
+  await expect(book).toContainText("NOVA");
+  const waiting = {
+    title: await title.innerText(),
+    book: await book.innerText(),
+    drawn: await chart.getAttribute("data-symbol"),
+  };
+  expect(waiting.drawn).toBe("ACME"); // NOVA's bars and book are still on their way.
+  expect(waiting.title).toContain("ACME");
+  expect(waiting.book).not.toMatch(/No (asks|bids|depth)/); // Unknown is not empty.
+  await expect(chart).toHaveAttribute("data-symbol", "NOVA");
+  await expect(title).toContainText("NOVA");
+
+  await request.post(`${API_URL}/api/simulations/${id}/speed`, { data: { speed: 100 } });
+  await lifecycle(request, id, "resume");
+  const recorded = await recordChart(page);
+  await chooseInterval(page, "1s");
+  await expect(chart).toHaveAttribute("data-interval", "1");
+  const bars = Number(await chart.getAttribute("data-bars"));
+  await expect
+    .poll(async () => Number(await chart.getAttribute("data-bars")))
+    .toBeGreaterThan(bars + 200);
+  await lifecycle(request, id, "pause");
+  const counts = (await recorded())
+    .filter((state) => state.series === "NOVA|1")
+    .map((state) => state.bars);
+  expect(counts).toEqual([...counts].sort((a, b) => a - b));
+});
+
 test("older bars, a reconnection and a round trip leave the view exactly where it was", async ({
   page,
   request,

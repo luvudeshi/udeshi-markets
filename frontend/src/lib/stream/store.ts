@@ -100,10 +100,19 @@ export const useTerminal = create<TerminalStore>()((set) => ({
       const selectedSymbol = keep ? state.selectedSymbol : (next.symbols[0] ?? null);
       return { ...next, selectedSymbol, charted: charted({ ...state, ...next, selectedSymbol }) };
     }),
-  addHistory: (run, { symbol, interval }, bars) =>
+  addHistory: (run, series, bars) =>
     set((state) => {
+      const { symbol, interval } = series;
       const next = addHistory(state, run, symbol, interval, bars);
-      return { ...next, charted: charted({ ...state, ...next }) };
+      if (next === state) return state;
+      // In a market that outruns the stream there can be a gap again already: this answer is
+      // as up to date as it gets.
+      const wanted = selectedSeries(state);
+      const current =
+        wanted?.symbol === symbol &&
+        wanted.interval === interval &&
+        next.focused === candleKey(symbol, interval);
+      return { ...next, charted: current ? wanted : charted({ ...state, ...next }) };
     }),
   setConnection: (connection, detail) =>
     set((state) => ({

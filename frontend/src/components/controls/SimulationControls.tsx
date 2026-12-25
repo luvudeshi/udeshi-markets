@@ -87,7 +87,7 @@ function SimulationPicker({
   const [confirming, setConfirming] = useState(false);
   const [busy, run] = useAction();
   const { list: simulations, listError } = useSimulations();
-  usePoll("simulations", () => loadSimulations(api), null, version);
+  usePoll("simulations", () => loadSimulations(api, version), null, version);
   // The list held says something else about the selected simulation: it is out of date.
   const entry = simulations?.find((simulation) => simulation.id === simulationId);
   const outdated =
@@ -95,7 +95,7 @@ function SimulationPicker({
       ? `${simulationId}:${state}`
       : null;
   useEffect(() => {
-    if (outdated !== null) loadSimulations(api).catch(console.error);
+    if (outdated !== null) loadSimulations(api, outdated).catch(console.error);
   }, [api, outdated]);
 
   useEffect(() => {

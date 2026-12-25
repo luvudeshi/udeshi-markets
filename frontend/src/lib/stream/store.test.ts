@@ -102,6 +102,19 @@ describe("what the chart draws", () => {
     expect(drawn()).toEqual(["ACME", 5, 1]);
   });
 
+  it("changes over even when the market outruns the stream", () => {
+    state().selectSymbol("NOVA");
+    const nova = { symbol: "NOVA", interval_seconds: 5, book: book("NOVA"), bars: bars(0, 50) };
+    state().apply([{ type: "focus", ...nova }]);
+    state().selectSymbol("ACME");
+    const acme = { ...nova, symbol: "ACME", book: book("ACME"), bars: bars(500, 510) };
+    state().apply([{ type: "focus", ...acme }]);
+    expect(drawn()).toEqual(["NOVA", 5, 11]);
+    // By the time the answer is here, there is another gap after it.
+    state().addHistory(0, { symbol: "ACME", interval: 5 }, bars(45, 400));
+    expect(drawn()).toEqual(["ACME", 5, 81]);
+  });
+
   it("shows what is held once the simulation is gone", () => {
     state().selectSymbol("NOVA");
     const focus = { symbol: "NOVA", interval_seconds: 5, book: book("NOVA"), bars: bars(0, 50) };

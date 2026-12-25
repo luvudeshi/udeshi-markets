@@ -30,7 +30,7 @@ export function NoSimulation() {
     refresh,
   } = usePoll(
     simulationId === null ? `no-simulation:${version}` : null,
-    () => loadSimulations(api),
+    () => loadSimulations(api, version),
     POLL_MS,
   );
 

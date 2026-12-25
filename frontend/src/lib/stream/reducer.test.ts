@@ -162,6 +162,17 @@ describe("reduce", () => {
     expect(reduce(EMPTY_STREAM, { type: "simulation", time_seconds: 5 })).toBe(EMPTY_STREAM);
   });
 
+  it("follows the best prices of a book nobody has looked at yet", () => {
+    const start = reduce(EMPTY_STREAM, snapshot());
+    const moved = reduceAll(start, [
+      { type: "simulation", time_seconds: 7 },
+      { type: "market", symbol: "NOVA", best_bid: 52, best_ask: 53 },
+    ]);
+    const unseen = { best_bid: 52, best_ask: 53, time_seconds: 7, bids: [], asks: [] };
+    expect(moved.markets.NOVA?.book).toMatchObject(unseen);
+    expect(reduce(moved, snapshot()).markets.NOVA?.book.best_bid).toBe(50); // Reconnected.
+  });
+
   it("keeps the last book of a symbol no longer looked at, and takes the new focus's", () => {
     const start = reduce(EMPTY_STREAM, snapshot());
     const focus = { symbol: "NOVA", interval_seconds: 5, book: book("NOVA", 51), bars: [bar(0)] };

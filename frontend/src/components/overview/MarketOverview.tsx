@@ -54,7 +54,7 @@ export function MarketOverview({ className = "" }: { className?: string }) {
   const connected = useTerminal((state) => state.status !== null);
   const simulation = usePoll(
     connected ? simulationId : null,
-    () => loadSimulation(api, simulationId ?? "", running ? SUMMARY_MS / 2 : 0),
+    () => loadSimulation(api, simulationId ?? "", running ? SUMMARY_MS / 2 : 0, moment),
     running ? SUMMARY_MS : null,
     moment,
   );

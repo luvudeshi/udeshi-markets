@@ -59,7 +59,8 @@ function NoLevels({ children }: { children: string }) {
 
 /**
  * The price ladder: asks above (the best ask next to the middle), bids below (best first).
- * Each side shows as many levels as fit; the ones nearest the spread are always visible.
+ * Each side shows as many levels as fit; the ones nearest the spread are always visible. A side
+ * with a best price but no levels is one the server has not sent yet: it stays blank.
  */
 export function BookLadder({ book, decimals }: { book: OrderBookOut; decimals: number }) {
   const deepest = deepestLevel(book);
@@ -78,7 +79,7 @@ export function BookLadder({ book, decimals }: { book: OrderBookOut; decimals: n
         aria-label="Asks"
       >
         {asks.length === 0 ? (
-          <NoLevels>No asks</NoLevels>
+          <NoLevels>{book.best_ask === null ? "No asks" : ""}</NoLevels>
         ) : (
           asks.map((level) => (
             <LevelRow
@@ -105,7 +106,7 @@ export function BookLadder({ book, decimals }: { book: OrderBookOut; decimals: n
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden" role="group" aria-label="Bids">
         {book.bids.length === 0 ? (
-          <NoLevels>No bids</NoLevels>
+          <NoLevels>{book.best_bid === null ? "No bids" : ""}</NoLevels>
         ) : (
           book.bids.map((level) => (
             <LevelRow

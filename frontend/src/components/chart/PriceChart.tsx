@@ -277,8 +277,9 @@ export function PriceChart({ className = "" }: { className?: string }) {
       ? []
       : placedNews.filter((placed) => placed.time === legendBar.start_seconds);
   const decimals = tickSize === null ? 2 : decimalsOf(tickSize);
-  const summaryDecimals = selected === undefined ? 2 : decimalsOf(selected.market.tick_size);
-  const summary = selected?.market;
+  // The title names what is drawn, so candles never stand under another symbol's name.
+  const summary = (market ?? selected)?.market;
+  const summaryDecimals = summary === undefined ? 2 : decimalsOf(summary.tick_size);
 
   let overlay: string | null = null;
   if (simulationId === null) overlay = "No simulation selected";

@@ -40,16 +40,35 @@ function capped(bars: BarOut[]): BarOut[] {
   return bars.length > BARS_KEPT ? bars.slice(bars.length - BARS_AFTER_CUT) : bars;
 }
 
-/** ``bars`` with ``newer`` in place of everything from its first start on. */
-function replaceFrom(bars: readonly BarOut[], newer: readonly BarOut[]): BarOut[] {
-  const first = newer[0];
-  if (first === undefined) return bars as BarOut[];
-  let end = bars.length;
-  while (end > 0 && (bars[end - 1] as BarOut).start_seconds >= first.start_seconds) end -= 1;
-  return [...bars.slice(0, end), ...newer];
+/** Two overlapping or adjacent runs of bars as one. An answer of the history endpoint and what
+ * the stream delivers cross on the way, so either can be the later one: of a bar both have, the
+ * one with more trades in it is (``b``'s if they are equal), and no bar only one has is lost. */
+function union(a: readonly BarOut[], b: readonly BarOut[]): BarOut[] {
+  const first = b[0];
+  if (first === undefined) return a as BarOut[];
+  let i = a.length;
+  while (i > 0 && (a[i - 1] as BarOut).start_seconds >= first.start_seconds) i -= 1;
+  const merged = a.slice(0, i);
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    const left = a[i];
+    const right = b[j];
+    if (right === undefined || (left && left.start_seconds < right.start_seconds)) {
+      merged.push(left as BarOut);
+      i += 1;
+    } else if (left === undefined || right.start_seconds < left.start_seconds) {
+      merged.push(right);
+      j += 1;
+    } else {
+      merged.push(left.trade_count > right.trade_count ? left : right);
+      i += 1;
+      j += 1;
+    }
+  }
+  return merged;
 }
 
-/** Adds bars from the stream: always the newest there are, so they win over what is held. */
+/** Adds bars from the stream. */
 export function withStreamed(
   held: Candles | undefined,
   streamed: BarOut[],
@@ -61,17 +80,13 @@ export function withStreamed(
   }
   if (streamed.length === 0) return held;
   if (held.ahead.length > 0) {
-    const ahead = connects(held.ahead, streamed, interval)
-      ? replaceFrom(held.ahead, streamed)
-      : streamed;
+    const ahead = connects(held.ahead, streamed, interval) ? union(held.ahead, streamed) : streamed;
     return joined({ ...held, ahead }, interval);
   }
-  if (!connects(held.bars, streamed, interval)) return { ...held, ahead: streamed };
-  return { ...held, bars: capped(replaceFrom(held.bars, streamed)) };
+  return joined({ ...held, ahead: streamed }, interval);
 }
 
-/** Adds an answer of the history endpoint. It can be older than what the stream delivered while
- * it was under way, so for a bar both have, the one with more trades in it is the later one. */
+/** Adds an answer of the history endpoint. */
 export function withHistory(
   held: Candles | undefined,
   history: BarOut[],
@@ -86,48 +101,24 @@ export function withHistory(
     // More was missed than one answer holds: what a fresh page would show.
     merged = history;
   } else if (connects(history, bars, interval)) {
-    merged = union(bars, history);
+    merged = union(history, bars);
   }
   return joined({ bars: capped(merged), ahead, complete: true }, interval);
-}
-
-function union(bars: readonly BarOut[], history: readonly BarOut[]): BarOut[] {
-  const merged: BarOut[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < bars.length || j < history.length) {
-    const held = bars[i];
-    const answer = history[j];
-    if (held === undefined || (answer && answer.start_seconds < held.start_seconds)) {
-      merged.push(answer as BarOut);
-      j += 1;
-    } else if (answer === undefined || held.start_seconds < answer.start_seconds) {
-      merged.push(held);
-      i += 1;
-    } else {
-      merged.push(answer.trade_count > held.trade_count ? answer : held);
-      i += 1;
-      j += 1;
-    }
-  }
-  return merged;
 }
 
 function joined(candles: Candles, interval: number): Candles {
   const { bars, ahead } = candles;
   if (ahead.length === 0 || !connects(bars, ahead, interval)) return candles;
-  return { ...candles, bars: capped(replaceFrom(bars, ahead)), ahead: [] };
+  // The history can have overtaken the stream by more than it now brings: then that is old.
+  if (!connects(ahead, bars, interval)) return { ...candles, ahead: [] };
+  return { ...candles, bars: capped(union(bars, ahead)), ahead: [] };
 }
 
-/**
- * What to ask the history endpoint for, as one string that changes with the need: null for
- * nothing, "all" for the older bars, else "after|<start of the last bar held>|...".
- */
-export function missingHistory(candles: Candles | undefined): string | null {
+/** What to ask the history endpoint for: null for nothing, "all" for the older bars, else the
+ * start of the last bar held, for those from there on. */
+export function missingHistory(candles: Candles | undefined): "all" | number | null {
   if (candles === undefined) return null;
   const { bars, ahead, complete } = candles;
   if (!complete) return "all";
-  const last = bars.at(-1);
-  if (last === undefined || ahead.length === 0) return null;
-  return `after|${last.start_seconds}|${ahead[0]?.start_seconds}`;
+  return ahead.length === 0 ? null : (bars.at(-1)?.start_seconds ?? null);
 }

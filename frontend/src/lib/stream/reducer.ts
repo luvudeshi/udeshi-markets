@@ -64,10 +64,14 @@ function tail<T>(items: T[], limit: number): T[] {
   return items.length > limit ? items.slice(items.length - limit) : items;
 }
 
-/** A book nobody has looked at yet: its best prices, from the market's summary. */
+/** A book whose levels are not known: only its best prices, from the market's summary. */
 function unseenBook(market: MarketOut, time_seconds: number): OrderBookOut {
   const { symbol, best_bid, best_ask, midprice, spread } = market;
   return { symbol, time_seconds, bids: [], asks: [], best_bid, best_ask, midprice, spread };
+}
+
+function isEmpty(book: OrderBookOut): boolean {
+  return book.bids.length === 0 && book.asks.length === 0;
 }
 
 function fromSnapshot(state: StreamState, message: SnapshotMessage): StreamState {
@@ -75,9 +79,9 @@ function fromSnapshot(state: StreamState, message: SnapshotMessage): StreamState
   const sameRun = state.status?.id === status.id && state.run === message.run;
   const markets: Record<string, MarketState> = {};
   for (const { symbol, market, trades } of message.markets) {
+    const held = sameRun ? state.markets[symbol]?.book : undefined;
     const book =
-      (sameRun ? state.markets[symbol]?.book : undefined) ??
-      unseenBook(market, status.time_seconds);
+      held === undefined || isEmpty(held) ? unseenBook(market, status.time_seconds) : held;
     markets[symbol] = { symbol, market, book, trades: tail(trades, TRADES_KEPT) };
   }
   const next: StreamState = {
@@ -152,10 +156,12 @@ export function reduce(state: StreamState, message: StreamMessage): StreamState 
     }
     case "market": {
       const { type, ...changes } = message;
-      return withMarket(state, changes.symbol, (market) => ({
-        ...market,
-        market: { ...market.market, ...changes },
-      }));
+      return withMarket(state, changes.symbol, (current) => {
+        const market = { ...current.market, ...changes };
+        const time = state.status?.time_seconds ?? current.book.time_seconds;
+        const book = isEmpty(current.book) ? unseenBook(market, time) : current.book;
+        return { ...current, market, book };
+      });
     }
     case "trades":
       return withMarket(state, message.symbol, (market) => ({

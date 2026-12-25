@@ -62,15 +62,34 @@ describe("candles", () => {
     const held = withStreamed(undefined, bars(0, 20), WIDTH);
     const gap = withStreamed(held, bars(100, 110), WIDTH);
     expect(starts(gap)).toEqual(range(0, 20)); // Never a hole, never fewer bars.
-    expect(missingHistory(gap)).toBe("after|20|100");
+    expect(missingHistory(gap)).toBe(20);
     const waiting = withStreamed(gap, [bar(110, 3), bar(115)], WIDTH);
     expect(waiting.ahead.map((b) => b.start_seconds)).toEqual(range(100, 115));
-    expect(missingHistory(waiting)).toBe("after|20|100"); // The same request still serves.
+    expect(missingHistory(waiting)).toBe(20);
     const filled = withHistory(waiting, [bar(20, 5), ...bars(25, 105)], WIDTH);
     expect(starts(filled)).toEqual(range(0, 115));
     expect(filled.bars[4]?.trade_count).toBe(5); // It was forming when the connection dropped.
     expect(filled.ahead).toEqual([]);
     expect(missingHistory(filled)).toBeNull();
+  });
+
+  it("loses nothing when the history is ahead of what the stream still delivers", () => {
+    // The answer was taken after ticks whose messages arrive only now.
+    const held = withHistory(withStreamed(undefined, bars(100, 120), WIDTH), bars(50, 140), WIDTH);
+    expect(starts(held)).toEqual(range(50, 140));
+    const late = withStreamed(held, [bar(120, 1), bar(125, 0)], WIDTH);
+    expect(starts(late)).toEqual(range(50, 140));
+    expect(late.bars.at(-4)?.trade_count).toBe(1);
+    expect(starts(withStreamed(late, [bar(140, 2), bar(145)], WIDTH))).toEqual(range(50, 145));
+
+    // The same after a gap: the answer reaches further than the stream's bars that waited for
+    // it, or even leaves them behind altogether.
+    const gap = withStreamed(withStreamed(undefined, bars(0, 20), WIDTH), bars(100, 110), WIDTH);
+    expect(starts(withHistory(gap, bars(20, 130), WIDTH))).toEqual(range(0, 130));
+    const behind = withHistory(gap, bars(300, 400), WIDTH);
+    expect(starts(behind)).toEqual(range(300, 400));
+    expect(behind.ahead).toEqual([]);
+    expect(starts(withStreamed(behind, bars(115, 120), WIDTH))).toEqual(range(300, 400));
   });
 
   it("starts over from the answer when more was missed than one answer holds", () => {
