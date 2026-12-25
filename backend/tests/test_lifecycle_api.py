@@ -70,12 +70,14 @@ def test_a_warm_up_ends_exactly_where_an_ordinary_run_would_be(client: TestClien
     assert warmed["summary"]["digest"] == plain.digest
 
 
-def test_a_warm_up_streams_its_status_then_one_snapshot(client: TestClient) -> None:
-    simulation_id = create(client, **WARMED)["id"]
-    with client.websocket_connect(f"/api/simulations/{simulation_id}/stream") as ws:
-        assert receive_snapshot(ws)["simulation"]["viewers"] == 1
-        action(client, simulation_id, "start")
-        messages = receive_until(ws, "snapshot")
+def test_a_warm_up_streams_its_status_then_one_snapshot() -> None:
+    settings = Settings(tick_budget_seconds=0.002)  # Several slices, however fast the host is.
+    with TestClient(create_app(settings)) as client:
+        simulation_id = create(client, **WARMED)["id"]
+        with client.websocket_connect(f"/api/simulations/{simulation_id}/stream") as ws:
+            assert receive_snapshot(ws)["simulation"]["viewers"] == 1
+            action(client, simulation_id, "start")
+            messages = receive_until(ws, "snapshot")
     *progress, snapshot = messages
     assert {m["type"] for m in progress} == {"simulation"}  # No trades, books or bars.
     assert all(m["warming"] for m in progress)
