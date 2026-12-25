@@ -2280,6 +2280,132 @@
         "title": "MarketOut",
         "type": "object"
       },
+      "MarketSeriesOut": {
+        "additionalProperties": false,
+        "description": "One value per time of the series (``null``: undefined there, such as anything that needs\nboth sides of a one-sided book).",
+        "properties": {
+          "ask_depth": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ask Depth",
+            "type": "array"
+          },
+          "bid_depth": {
+            "description": "Shares in the best five levels.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Bid Depth",
+            "type": "array"
+          },
+          "fundamental": {
+            "description": "The hidden value agents never see.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Fundamental",
+            "type": "array"
+          },
+          "imbalance": {
+            "description": "(bid - ask) / (bid + ask) of that depth: 1 is all buyers, -1 all sellers.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Imbalance",
+            "type": "array"
+          },
+          "mid": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Mid",
+            "type": "array"
+          },
+          "premium_percent": {
+            "description": "How far the midprice is above the fundamental value.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Premium Percent",
+            "type": "array"
+          },
+          "spread_bps": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Spread Bps",
+            "type": "array"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "volatility_per_hour": {
+            "description": "Realized volatility of the midprice over the last 60 samples.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Volatility Per Hour",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbol",
+          "mid",
+          "fundamental",
+          "premium_percent",
+          "spread_bps",
+          "bid_depth",
+          "ask_depth",
+          "imbalance",
+          "volatility_per_hour"
+        ],
+        "title": "MarketSeriesOut",
+        "type": "object"
+      },
       "MetricSummaryOut": {
         "additionalProperties": false,
         "properties": {
@@ -3908,6 +4034,111 @@
         "title": "StepIn",
         "type": "object"
       },
+      "StrategySeriesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "average_pnl": {
+            "description": "Total P&L per agent, at the marks.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Average Pnl",
+            "type": "array"
+          },
+          "strategy": {
+            "enum": [
+              "random",
+              "market_maker",
+              "momentum",
+              "fundamental",
+              "pairs",
+              "manual",
+              "environment"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          },
+          "total_pnl": {
+            "description": "Of all its agents together. Across the strategies it adds up to zero.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Total Pnl",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strategy",
+          "agents",
+          "average_pnl",
+          "total_pnl"
+        ],
+        "title": "StrategySeriesOut",
+        "type": "object"
+      },
+      "TimeseriesOut": {
+        "additionalProperties": false,
+        "description": "The course of a live run: at most 512 samples ``interval_seconds`` apart, and the\nnewest one. Columns: ``times[i]`` goes with entry ``i`` of every other list.",
+        "properties": {
+          "interval_seconds": {
+            "description": "Between the points kept. It doubles each time they reach the limit, and every other one goes: ask for the whole series again.",
+            "title": "Interval Seconds",
+            "type": "number"
+          },
+          "kept_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time of the last point that stays. Pass it as ``after_seconds`` next time, and replace what you hold after it.",
+            "title": "Kept Seconds"
+          },
+          "markets": {
+            "items": {
+              "$ref": "#/components/schemas/MarketSeriesOut"
+            },
+            "title": "Markets",
+            "type": "array"
+          },
+          "run": {
+            "description": "Counts resets: points of different runs do not mix.",
+            "title": "Run",
+            "type": "integer"
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/StrategySeriesOut"
+            },
+            "title": "Strategies",
+            "type": "array"
+          },
+          "times": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run",
+          "interval_seconds",
+          "kept_seconds",
+          "times",
+          "markets",
+          "strategies"
+        ],
+        "title": "TimeseriesOut",
+        "type": "object"
+      },
       "TradeOut": {
         "additionalProperties": false,
         "properties": {
@@ -5382,6 +5613,24 @@
             }
           },
           {
+            "description": "Only trades this participant bought or sold in.",
+            "in": "query",
+            "name": "participant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only trades this participant bought or sold in.",
+              "title": "Participant Id"
+            }
+          },
+          {
             "description": "Defaults to the active (most recently created) simulation.",
             "in": "query",
             "name": "simulation_id",
@@ -6396,6 +6645,87 @@
           }
         },
         "summary": "Stop",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/simulations/{simulation_id}/timeseries": {
+      "get": {
+        "description": "How the run got where it is, sampled by the live analytics: each market's price, value,\nspread, depth, imbalance and volatility, and each strategy's P&L. At most 513 points however\nlong the run.",
+        "operationId": "get_timeseries_api_simulations__simulation_id__timeseries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this market's curves (default: every market's).",
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this market's curves (default: every market's).",
+              "title": "Symbol"
+            }
+          },
+          {
+            "description": "Only points later than this: ``kept_seconds`` of the last answer.",
+            "in": "query",
+            "name": "after_seconds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 604800,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only points later than this: ``kept_seconds`` of the last answer.",
+              "title": "After Seconds"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeseriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Timeseries",
         "tags": [
           "simulations"
         ]

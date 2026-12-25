@@ -8,6 +8,7 @@ listener records them from the orders the kernel processes; no participant can s
 
 from __future__ import annotations
 
+import itertools
 from collections import OrderedDict
 
 from udeshi_markets.simulation import OrderEvent, Simulation, SimulationObserver
@@ -38,3 +39,9 @@ class Counterparties(SimulationObserver):
         """``(buyer, seller)``, or None for a trade no longer (or never) recorded."""
         recent = self._trades.get(instrument)
         return None if recent is None else recent.get(trade_id)
+
+    def trades_of(self, instrument: int, participant_id: int, limit: int) -> set[int]:
+        """Ids of the ``limit`` most recent recorded trades a participant was on a side of."""
+        recent = self._trades.get(instrument, OrderedDict())
+        found = (trade for trade in reversed(recent) if participant_id in recent[trade])
+        return set(itertools.islice(found, limit))

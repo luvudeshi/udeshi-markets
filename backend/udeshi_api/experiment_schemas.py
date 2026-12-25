@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field, StrictFloat, StrictInt, model_validator
 
-from udeshi_api.schemas import AgentsIn, InstrumentIn, MarketIn, _Model
+from udeshi_api.schemas import AgentsIn, InstrumentIn, MarketIn, StrategyName, _Model
 from udeshi_markets.analytics import AgentMetrics, MarketMetrics, MicrostructureMetrics
 
 MAX_EXPERIMENT_RUNS = 500
@@ -156,3 +156,51 @@ class AnalyticsOut(_Model):
     market: list[MarketMetrics]
     microstructure: list[MicrostructureMetrics]
     agents: list[AgentMetrics]
+
+
+class MarketSeriesOut(_Model):
+    """One value per time of the series (``null``: undefined there, such as anything that needs
+    both sides of a one-sided book)."""
+
+    symbol: str
+    mid: list[float | None]
+    fundamental: list[float | None] = Field(description="The hidden value agents never see.")
+    premium_percent: list[float | None] = Field(
+        description="How far the midprice is above the fundamental value."
+    )
+    spread_bps: list[float | None]
+    bid_depth: list[int] = Field(description="Shares in the best five levels.")
+    ask_depth: list[int]
+    imbalance: list[float | None] = Field(
+        description="(bid - ask) / (bid + ask) of that depth: 1 is all buyers, -1 all sellers."
+    )
+    volatility_per_hour: list[float | None] = Field(
+        description="Realized volatility of the midprice over the last 60 samples."
+    )
+
+
+class StrategySeriesOut(_Model):
+    strategy: StrategyName
+    agents: int
+    average_pnl: list[float] = Field(description="Total P&L per agent, at the marks.")
+    total_pnl: list[float] = Field(
+        description="Of all its agents together. Across the strategies it adds up to zero."
+    )
+
+
+class TimeseriesOut(_Model):
+    """The course of a live run: at most 512 samples ``interval_seconds`` apart, and the
+    newest one. Columns: ``times[i]`` goes with entry ``i`` of every other list."""
+
+    run: int = Field(description="Counts resets: points of different runs do not mix.")
+    interval_seconds: float = Field(
+        description="Between the points kept. It doubles each time they reach the limit, and "
+        "every other one goes: ask for the whole series again."
+    )
+    kept_seconds: float | None = Field(
+        description="Time of the last point that stays. Pass it as ``after_seconds`` next time, "
+        "and replace what you hold after it."
+    )
+    times: list[float]
+    markets: list[MarketSeriesOut]
+    strategies: list[StrategySeriesOut]

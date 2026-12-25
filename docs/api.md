@@ -223,6 +223,32 @@ with agents or a market environment (otherwise 409 `no_analytics`). The fields:
 The definitions are in [quantitative-metrics.md](quantitative-metrics.md) and
 [market-microstructure.md](market-microstructure.md).
 
+#### Over time
+
+`GET /api/simulations/{id}/timeseries` returns how the run got where it is, sampled by the same
+analytics (409 `no_analytics` without a market). It is made to be drawn: columns, where entry `i`
+of every list belongs to `times[i]`, in simulated seconds, and `null` is undefined there.
+
+* `markets`: per symbol `mid`, `fundamental`, `premium_percent` (how far the midprice is above the
+  fundamental value), `spread_bps`, `bid_depth` and `ask_depth` (shares in the best five
+  levels), `imbalance` and `volatility_per_hour` (over the 60 samples up to that time, not the
+  whole run). `?symbol=` limits it to one.
+* `strategies`: per strategy its number of `agents`, `average_pnl` and `total_pnl`, at the marks.
+  The totals add up to zero.
+* `interval_seconds` between the points, `kept_seconds` and `run`.
+
+**However long the run, there are at most 512 points and the newest sample.** Every sample is
+kept at first, one a simulated second. When 512 are held, every other one is dropped and
+`interval_seconds` doubles. No point is an average: each is one sample as it was measured.
+
+To follow a run, pass the last answer's `kept_seconds` as `after_seconds`: the answer has the
+later points only, to replace whatever is held after that time. If its `interval_seconds` or
+`run` differs, ask again for all of them.
+
+For one of five symbols, a full series is about 43 kB (15 kB compressed) and takes 2.2 ms to
+build on an Apple M4; following it takes under 1 kB and 0.04 ms a time. Keeping it adds about 1 to 3% to the
+time of an observed simulation of 46 agents.
+
 The live runner stops the clock at every sampling instant and markout horizon, as the experiment
 runner does, so live metrics are measured at exactly the right times at any speed. The exception
 is stepping, which samples after every 64 events. A reset starts the analytics afresh.

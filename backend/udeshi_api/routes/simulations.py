@@ -1,12 +1,15 @@
 """Simulation lifecycle: create, list, start / pause / resume / stop / reset, speed and step."""
 
-from fastapi import APIRouter, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response, status
 
 from udeshi_api.configs import market_configs, simulation_config
 from udeshi_api.deps import ControlledSimulation, Sessions
 from udeshi_api.errors import ApiError
-from udeshi_api.experiment_schemas import AnalyticsOut
+from udeshi_api.experiment_schemas import AnalyticsOut, TimeseriesOut
 from udeshi_api.schemas import (
+    MAX_DURATION_SECONDS,
     EventIn,
     EventOut,
     InputsOut,
@@ -146,6 +149,30 @@ async def get_analytics(simulation_id: str, sessions: Sessions) -> AnalyticsOut:
     or a market environment). Live sampling happens as the runner advances: markouts are read at
     the first sampling stop at or after their horizon."""
     return sessions.get(simulation_id).analytics()
+
+
+@router.get("/{simulation_id}/timeseries")
+async def get_timeseries(
+    simulation_id: str,
+    sessions: Sessions,
+    symbol: Annotated[
+        str | None, Query(description="Only this market's curves (default: every market's).")
+    ] = None,
+    after_seconds: Annotated[
+        float | None,
+        Query(
+            ge=0,
+            le=MAX_DURATION_SECONDS,
+            allow_inf_nan=False,
+            description="Only points later than this: ``kept_seconds`` of the last answer.",
+        ),
+    ] = None,
+) -> TimeseriesOut:
+    """How the run got where it is, sampled by the live analytics: each market's price, value,
+    spread, depth, imbalance and volatility, and each strategy's P&L. At most 513 points however
+    long the run."""
+    after = None if after_seconds is None else seconds(after_seconds)
+    return sessions.get(simulation_id).timeseries(symbol, after)
 
 
 @router.post("/{simulation_id}/events", status_code=status.HTTP_201_CREATED)

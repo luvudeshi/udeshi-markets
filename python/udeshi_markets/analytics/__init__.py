@@ -10,8 +10,10 @@ from udeshi_markets.analytics.metrics import (
     strategy_of,
 )
 from udeshi_markets.analytics.observer import (
+    InstrumentSample,
     InstrumentSeries,
     MarketObserver,
+    SampleSink,
     TradeRecord,
     run_observed,
 )
@@ -32,14 +34,21 @@ from udeshi_markets.analytics.stats import (
     weighted_mean,
     welch_t_test,
 )
+from udeshi_markets.analytics.timeline import GroupCurve, MarketCurve, Timeline, TimelineView
 
 __all__ = [
     "AgentMetrics",
+    "GroupCurve",
+    "InstrumentSample",
     "InstrumentSeries",
+    "MarketCurve",
     "MarketMetrics",
     "MarketObserver",
     "MicrostructureMetrics",
     "RunAnalytics",
+    "SampleSink",
+    "Timeline",
+    "TimelineView",
     "TradeRecord",
     "analyze",
     "by_strategy",
