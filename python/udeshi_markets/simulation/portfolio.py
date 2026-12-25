@@ -1,9 +1,14 @@
 """Portfolio accounting: cash, positions and profit and loss, kept by the kernel for every
 participant from the trades the exchange executes.
 
-Amounts are exact rational numbers (``fractions.Fraction``). A trade moves q * p * tick of cash
-from the buyer to the seller and q shares the other way, so across all participants cash and
-shares are conserved exactly, with no rounding drift however long the run.
+Every amount is exact. A trade moves q * p * tick of cash from the buyer to the seller and q
+shares the other way, so across all participants cash and shares are conserved exactly, with no
+rounding drift however long the run.
+
+Inside, amounts are Python integers counting a unit that divides every tick size and the initial
+cash (a common denominator), so booking a trade is integer arithmetic. Only an average cost can
+fall between units, and it is kept as a fraction in lowest terms. What is handed out is always a
+``fractions.Fraction`` of currency.
 
 Profit and loss uses the average-cost method:
 * Buying into a long position (or selling into a short one) adds to the position's cost basis.
@@ -16,6 +21,7 @@ Profit and loss uses the average-cost method:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -31,6 +37,8 @@ def exact_tick(tick_size: float) -> Fraction:
 
 @dataclass(slots=True)
 class Position:
+    """One instrument's position record, as handed out: a copy, in currency."""
+
     quantity: int = 0  # Positive: long. Negative: short.
     cost: Fraction = Fraction(0)  # Cost basis of the open position (same sign as quantity).
     realized: Fraction = Fraction(0)
@@ -48,53 +56,88 @@ class Position:
         return self.cost / self.quantity if self.quantity else None
 
 
+class _Holding:
+    """One instrument's position as booked: amounts in the portfolio's unit."""
+
+    __slots__ = (
+        "bought",
+        "buy_notional",
+        "closing_trades",
+        "cost",
+        "cost_denominator",
+        "quantity",
+        "sell_notional",
+        "sold",
+        "trades",
+        "winning_trades",
+    )
+
+    def __init__(self) -> None:
+        self.quantity = 0
+        # The cost basis is cost / cost_denominator, in lowest terms.
+        self.cost = 0
+        self.cost_denominator = 1
+        self.bought = self.sold = 0
+        self.buy_notional = self.sell_notional = 0
+        self.trades = self.closing_trades = self.winning_trades = 0
+
+
 class Portfolio:
     """One participant's cash and positions. Mutated only by the kernel."""
 
-    __slots__ = ("_cash", "_initial_cash", "_positions", "_ticks")
+    __slots__ = ("_cash", "_holdings", "_initial_cash", "_ticks", "_units")
 
     def __init__(self, initial_cash: Fraction, tick_sizes: Sequence[Fraction]) -> None:
         self._initial_cash = initial_cash
-        self._cash = initial_cash
-        self._ticks = tuple(tick_sizes)
-        self._positions = [Position() for _ in self._ticks]
+        # Units per currency unit: every amount but an average cost is a whole number of them.
+        self._units = math.lcm(initial_cash.denominator, *(tick.denominator for tick in tick_sizes))
+        self._cash = int(initial_cash * self._units)
+        self._ticks = tuple(int(tick * self._units) for tick in tick_sizes)
+        self._holdings = [_Holding() for _ in self._ticks]
 
-    def apply_fill(self, instrument: int, side: Side, price: int, quantity: int) -> Fraction:
-        """Books one execution at ``price`` ticks. Returns the P&L it realized."""
+    def apply_fill(self, instrument: int, side: Side, price: int, quantity: int) -> None:
+        """Books one execution at ``price`` ticks."""
         if quantity <= 0:
             raise ValueError("fill quantity must be positive")
-        position = self._positions[instrument]
-        unit = self._ticks[instrument] * price  # Currency per share.
-        signed = quantity if side is Side.BUY else -quantity
-        self._cash -= unit * signed
-        position.trades += 1
-        if signed > 0:
-            position.bought += quantity
-            position.buy_notional += unit * quantity
+        holding = self._holdings[instrument]
+        unit = self._ticks[instrument] * price  # Per share.
+        notional = unit * quantity
+        holding.trades += 1
+        if side is Side.BUY:
+            signed = quantity
+            holding.bought += quantity
+            holding.buy_notional += notional
+            self._cash -= notional
         else:
-            position.sold += quantity
-            position.sell_notional += unit * quantity
+            signed = -quantity
+            holding.sold += quantity
+            holding.sell_notional += notional
+            self._cash += notional
 
-        realized = Fraction(0)
-        if position.quantity == 0 or (position.quantity > 0) == (signed > 0):
-            position.cost += unit * signed  # Opening or adding to the position.
-            position.quantity += signed
-        else:
-            direction = 1 if position.quantity > 0 else -1
-            closing = min(abs(signed), abs(position.quantity))
-            average = position.cost / position.quantity
-            realized = (unit - average) * closing * direction
-            position.cost -= average * closing * direction
-            position.quantity -= closing * direction
-            remaining = abs(signed) - closing
-            if remaining:  # Crossed zero: the rest opens a position the other way.
-                position.quantity = remaining if signed > 0 else -remaining
-                position.cost = unit * position.quantity
-            position.realized += realized
-            position.closing_trades += 1
-            if realized > 0:
-                position.winning_trades += 1
-        return realized
+        held = holding.quantity
+        after = held + signed
+        holding.quantity = after
+        if held == 0 or (held > 0) == (signed > 0):  # Opening or adding to the position.
+            holding.cost += unit * signed * holding.cost_denominator
+            return
+        holding.closing_trades += 1
+        # The P&L realized per share, unit - average cost for a long position and the opposite
+        # for a short one, has the sign of unit * held - cost in both cases.
+        if unit * held * holding.cost_denominator > holding.cost:
+            holding.winning_trades += 1
+        if after == 0 or (after > 0) != (held > 0):
+            # Closed, or crossed zero: the rest opens a position the other way.
+            holding.cost = unit * after
+            holding.cost_denominator = 1
+            return
+        # Reduced: the shares left keep their average cost, so cost *= after / held. Cancelling
+        # the common factors crosswise keeps the result in lowest terms.
+        common = math.gcd(after, held)
+        kept, of = abs(after) // common, abs(held) // common
+        left = math.gcd(holding.cost, of)
+        right = math.gcd(kept, holding.cost_denominator)
+        holding.cost = holding.cost // left * (kept // right)
+        holding.cost_denominator = holding.cost_denominator // right * (of // left)
 
     def apply_self_trade(self, instrument: int, price: int, quantity: int) -> None:
         """Books a trade between two of this participant's own orders. Nothing changes hands,
@@ -102,13 +145,13 @@ class Portfolio:
         counters move: two fills, quantity bought and sold."""
         if quantity <= 0:
             raise ValueError("fill quantity must be positive")
-        position = self._positions[instrument]
+        holding = self._holdings[instrument]
         notional = self._ticks[instrument] * price * quantity
-        position.trades += 2
-        position.bought += quantity
-        position.sold += quantity
-        position.buy_notional += notional
-        position.sell_notional += notional
+        holding.trades += 2
+        holding.bought += quantity
+        holding.sold += quantity
+        holding.buy_notional += notional
+        holding.sell_notional += notional
 
     # ---- Read access ------------------------------------------------------------------------
     @property
@@ -117,67 +160,92 @@ class Portfolio:
 
     @property
     def cash(self) -> Fraction:
-        return self._cash
+        return Fraction(self._cash, self._units)
+
+    @property
+    def cash_float(self) -> float:
+        """``float(cash)`` without building the fraction (both are correctly rounded)."""
+        return self._cash / self._units
 
     def position(self, instrument: int) -> int:
-        return self._positions[instrument].quantity
+        return self._holdings[instrument].quantity
+
+    def positions(self) -> list[int]:
+        """The position in every instrument."""
+        return [holding.quantity for holding in self._holdings]
 
     def details(self, instrument: int) -> Position:
         """A copy of the instrument's position record."""
-        p = self._positions[instrument]
+        h = self._holdings[instrument]
+        units, denominator = self._units, h.cost_denominator
+        # What the sales brought in less what the purchases cost is the realized P&L, once the
+        # cost of the shares still held is added back.
+        realized = (h.sell_notional - h.buy_notional) * denominator + h.cost
         return Position(
-            p.quantity,
-            p.cost,
-            p.realized,
-            p.bought,
-            p.sold,
-            p.buy_notional,
-            p.sell_notional,
-            p.trades,
-            p.closing_trades,
-            p.winning_trades,
+            h.quantity,
+            Fraction(h.cost, denominator * units),
+            Fraction(realized, denominator * units),
+            h.bought,
+            h.sold,
+            Fraction(h.buy_notional, units),
+            Fraction(h.sell_notional, units),
+            h.trades,
+            h.closing_trades,
+            h.winning_trades,
         )
 
     @property
     def instrument_count(self) -> int:
-        return len(self._positions)
+        return len(self._holdings)
 
     def realized_pnl(self) -> Fraction:
-        return sum((p.realized for p in self._positions), Fraction(0))
+        return self.cash - self._initial_cash + self._cost()  # As in ``details``, in total.
 
     def unrealized_pnl(self, marks: Sequence[int | Fraction]) -> Fraction:
         """Open positions valued at ``marks`` (ticks, one per instrument; a midprice can be a
         half tick, so marks may be fractions) less their cost."""
-        return sum(
-            (
-                self._ticks[i] * marks[i] * p.quantity - p.cost
-                for i, p in enumerate(self._positions)
-                if p.quantity
-            ),
-            Fraction(0),
-        )
+        return self.market_value(marks) - self._cost()
 
     def market_value(self, marks: Sequence[int | Fraction]) -> Fraction:
-        return sum(
-            (self._ticks[i] * marks[i] * p.quantity for i, p in enumerate(self._positions)),
-            Fraction(0),
-        )
+        return self._value(marks, [holding.quantity for holding in self._holdings])
 
     def equity(self, marks: Sequence[int | Fraction]) -> Fraction:
-        return self._cash + self.market_value(marks)
+        return self.cash + self.market_value(marks)
 
     def total_pnl(self, marks: Sequence[int | Fraction]) -> Fraction:
         return self.equity(marks) - self._initial_cash
 
     def gross_exposure(self, marks: Sequence[int | Fraction]) -> Fraction:
         """Sum of |position| * mark: the capital at risk in open positions."""
-        return sum(
-            (self._ticks[i] * marks[i] * abs(p.quantity) for i, p in enumerate(self._positions)),
-            Fraction(0),
-        )
+        return self._value(marks, [abs(holding.quantity) for holding in self._holdings])
 
     def trade_count(self) -> int:
-        return sum(p.trades for p in self._positions)
+        return sum(holding.trades for holding in self._holdings)
+
+    def filled_quantity(self) -> int:
+        """Shares bought and sold, in all instruments."""
+        return sum(holding.bought + holding.sold for holding in self._holdings)
+
+    def _cost(self) -> Fraction:
+        """The cost basis of all open positions, in currency."""
+        whole = 0
+        rest = Fraction(0)
+        for holding in self._holdings:
+            if holding.cost_denominator == 1:
+                whole += holding.cost
+            else:
+                rest += Fraction(holding.cost, holding.cost_denominator)
+        return (rest + whole) / self._units
+
+    def _value(self, marks: Sequence[int | Fraction], quantities: Sequence[int]) -> Fraction:
+        """The sum of quantity * mark, in currency."""
+        denominator = math.lcm(*(mark.denominator for mark in marks))
+        total = sum(
+            tick * quantity * mark.numerator * (denominator // mark.denominator)
+            for tick, quantity, mark in zip(self._ticks, quantities, marks, strict=True)
+            if quantity
+        )
+        return Fraction(total, denominator * self._units)
 
 
 class PortfolioView:
@@ -196,8 +264,15 @@ class PortfolioView:
     def initial_cash(self) -> Fraction:
         return self._portfolio.initial_cash
 
+    @property
+    def cash_float(self) -> float:
+        return self._portfolio.cash_float
+
     def position(self, instrument: int) -> int:
         return self._portfolio.position(instrument)
+
+    def positions(self) -> list[int]:
+        return self._portfolio.positions()
 
     def details(self, instrument: int) -> Position:
         return self._portfolio.details(instrument)
@@ -213,3 +288,9 @@ class PortfolioView:
 
     def total_pnl(self, marks: Sequence[int | Fraction]) -> Fraction:
         return self._portfolio.total_pnl(marks)
+
+    def trade_count(self) -> int:
+        return self._portfolio.trade_count()
+
+    def filled_quantity(self) -> int:
+        return self._portfolio.filled_quantity()

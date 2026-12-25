@@ -66,6 +66,9 @@ class FakeContext:
     def mark(self, instrument: int) -> Fraction:
         return Fraction(self.marks[instrument])
 
+    def mark_float(self, instrument: int) -> float:
+        return float(self.marks[instrument])
+
     def tick_size(self, instrument: int) -> float:
         return self.ticks[instrument]
 
@@ -74,6 +77,9 @@ class FakeContext:
 
     def recent_trades(self, instrument: int, limit: int = 50) -> list[PublicTrade]:
         return self.trades.get(instrument, [])[-limit:]
+
+    def trades_after(self, instrument: int, trade_id: int, limit: int = 50) -> list[PublicTrade]:
+        return [t for t in self.recent_trades(instrument, limit) if t.trade_id > trade_id]
 
     def fundamental_estimate(self, instrument: int) -> float:
         return self.estimates[instrument]

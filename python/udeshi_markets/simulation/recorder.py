@@ -9,12 +9,12 @@ import itertools
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from udeshi_markets._engine import Side, Trade
 
 
-@dataclass(frozen=True, slots=True)
-class PublicTrade:
+class PublicTrade(NamedTuple):
     """A trade as published on the tape: no order ids or trader identities."""
 
     trade_id: int
@@ -91,6 +91,7 @@ class MarketRecorder:
         self._report_closed = report_closed_bars
         self._unreported: list[Bar] = []
         self._finalized = False
+        self._closed_before = 0  # Every bar with a smaller index is closed.
         self._histories = [
             _InstrumentHistory(instrument, price, trade_history_limit)
             for instrument, price in enumerate(reference_prices)
@@ -102,29 +103,31 @@ class MarketRecorder:
 
     def record(self, trade: Trade) -> PublicTrade:
         self._require_open()
-        history = self._histories[trade.instrument]
-        index = trade.timestamp // self._bar_width
-        if index < history.bar_index:
-            raise ValueError("trades must be recorded in non-decreasing time order")
-        self._close_until(history, index)
-        if history.bar_trades == 0:
-            history.bar_open = history.bar_high = history.bar_low = trade.price
-        else:
-            history.bar_high = max(history.bar_high, trade.price)
-            history.bar_low = min(history.bar_low, trade.price)
-        history.bar_close = trade.price
-        history.bar_volume += trade.quantity
-        history.bar_trades += 1
-        history.bar_notional += trade.price * trade.quantity
-
         public = PublicTrade(
-            trade_id=trade.id,
-            time=trade.timestamp,
-            instrument=trade.instrument,
-            price=trade.price,
-            quantity=trade.quantity,
-            aggressor_side=trade.aggressor_side,
+            trade.id,
+            trade.timestamp,
+            trade.instrument,
+            trade.price,
+            trade.quantity,
+            trade.aggressor_side,
         )
+        history = self._histories[public.instrument]
+        index = public.time // self._bar_width
+        if index != history.bar_index:
+            if index < history.bar_index:
+                raise ValueError("trades must be recorded in non-decreasing time order")
+            self._close_until(history, index)
+        price, quantity = public.price, public.quantity
+        if history.bar_trades == 0:
+            history.bar_open = history.bar_high = history.bar_low = price
+        elif price > history.bar_high:
+            history.bar_high = price
+        elif price < history.bar_low:
+            history.bar_low = price
+        history.bar_close = price
+        history.bar_volume += quantity
+        history.bar_trades += 1
+        history.bar_notional += price * quantity
         history.trades.append(public)
         history.trades_recorded += 1
         return public
@@ -139,8 +142,12 @@ class MarketRecorder:
         self._require_open()
         closed: list[Bar] = []
         index = time // self._bar_width
+        if index <= self._closed_before:
+            return closed
+        self._closed_before = index
         for history in self._histories:
-            closed.extend(self._close_until(history, index))
+            if history.bar_index < index:
+                closed.extend(self._close_until(history, index))
         return closed
 
     def finalize(self, end: int) -> list[Bar]:
@@ -187,6 +194,21 @@ class MarketRecorder:
         recent = list(itertools.islice(reversed(trades), limit))
         recent.reverse()
         return recent
+
+    def trades_after(self, instrument: int, trade_id: int, limit: int) -> list[PublicTrade]:
+        """The trades newer than ``trade_id``, oldest first: up to ``limit`` most recent ones.
+        Costs time only for the trades it returns."""
+        newer: list[PublicTrade] = []
+        for trade in reversed(self._histories[instrument].trades):
+            if trade.trade_id <= trade_id or len(newer) >= limit:
+                break
+            newer.append(trade)
+        newer.reverse()
+        return newer
+
+    def last_price(self, instrument: int) -> int:
+        """The last trade's price in ticks, or the reference price before the first trade."""
+        return self._histories[instrument].bar_close
 
     def trades_recorded(self, instrument: int) -> int:
         """Total trades ever recorded for the instrument (including any no longer retained)."""

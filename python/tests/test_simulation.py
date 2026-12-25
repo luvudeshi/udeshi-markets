@@ -160,7 +160,17 @@ def test_spec_example_end_to_end() -> None:
 
 
 def test_fills_never_reveal_the_counterparty() -> None:
-    assert not {"counterparty", "buyer", "seller", "owner"} & set(Fill.__dataclass_fields__)
+    assert not {"counterparty", "buyer", "seller", "owner"} & set(Fill._fields)
+
+
+def test_shared_reports_and_the_tape_cannot_be_modified() -> None:
+    """Every participant reads the same tape, so no one may be able to rewrite it."""
+    simulation = Simulation(config(), SPEC_EXAMPLE)
+    simulation.run()
+    buyer = participant(simulation, 3)
+    for record in (simulation.recorder.trades(0)[0], buyer.fills[0], buyer.reports[0]):
+        with pytest.raises(AttributeError):
+            record.price = 1  # type: ignore[union-attr, misc]
 
 
 def test_order_latency_delays_arrival() -> None:

@@ -82,22 +82,24 @@ class RandomTrader(TradingAgent):
         self.order_lifetime_ns = order_lifetime_s * SECOND
 
     def act(self, ctx: SimulationContext, tag: str) -> None:
-        for order in list(self.open_orders.values()):
-            if ctx.now - order.time >= self.order_lifetime_ns:
+        now = ctx.now
+        for order in self.open_orders.values():
+            if now - order.time >= self.order_lifetime_ns:
                 self.cancel(ctx, order)
         rng = ctx.rng
         instrument = rng.choice(self.instruments)
         side = Side.BUY if rng.bernoulli(0.5) else Side.SELL
-        if self.room(ctx, instrument, side) == 0:
-            side = Side.SELL if side is Side.BUY else Side.BUY
         room = self.room(ctx, instrument, side)
+        if room == 0:
+            side = Side.SELL if side is Side.BUY else Side.BUY
+            room = self.room(ctx, instrument, side)
         if room == 0:
             return
         quantity = min(room, rng.randint(1, self.max_quantity))
         if rng.bernoulli(self.market_order_probability):
             self.market(ctx, instrument, side, quantity)
             return
-        mark = float(ctx.mark(instrument))
+        mark = ctx.mark_float(instrument)
         price = round(mark * (1.0 + self.price_noise * rng.normal()))
         self.limit(ctx, instrument, side, quantity, price)
 
@@ -181,12 +183,10 @@ class MarketMaker(TradingAgent):
             self._quote(ctx, instrument)
 
     def _update_fair(self, ctx: SimulationContext, instrument: int) -> None:
-        last_seen = self._last_trade_seen[instrument]
-        for trade in ctx.recent_trades(instrument, limit=50):
-            if trade.trade_id > last_seen:
-                alpha = self.fair_value_alpha
-                self.fair[instrument] = (1 - alpha) * self.fair[instrument] + alpha * trade.price
-                self._last_trade_seen[instrument] = trade.trade_id
+        for trade in ctx.trades_after(instrument, self._last_trade_seen[instrument], limit=50):
+            alpha = self.fair_value_alpha
+            self.fair[instrument] = (1 - alpha) * self.fair[instrument] + alpha * trade.price
+            self._last_trade_seen[instrument] = trade.trade_id
 
     def _quote(self, ctx: SimulationContext, instrument: int) -> None:
         fair = self.fair[instrument]
@@ -220,7 +220,7 @@ class MarketMaker(TradingAgent):
     def _measure_markouts(self, ctx: SimulationContext) -> None:
         while self._markouts and ctx.now - self._markouts[0][0] >= self.markout_ns:
             _, instrument, side, price, quantity, tick = self._markouts.popleft()
-            mark = float(ctx.mark(instrument))
+            mark = ctx.mark_float(instrument)
             loss = (price - mark) if side is Side.BUY else (mark - price)
             self.adverse_selection += loss * quantity * tick
             self.markouts_measured += 1
@@ -284,7 +284,7 @@ class MomentumTrader(TradingAgent):
 
     def act(self, ctx: SimulationContext, tag: str) -> None:
         for instrument in self.instruments:
-            mark = float(ctx.mark(instrument))
+            mark = ctx.mark_float(instrument)
             samples = self.samples[instrument]
             samples.append(mark)
             if len(samples) < self.long_window:
@@ -363,7 +363,7 @@ class FundamentalTrader(TradingAgent):
         for instrument in self.instruments:
             estimate = ctx.fundamental_estimate(instrument)
             self.estimate[instrument] = estimate
-            mark = float(ctx.mark(instrument))
+            mark = ctx.mark_float(instrument)
             low = estimate * (1.0 - self.threshold)
             high = estimate * (1.0 + self.threshold)
             if mark < low:
@@ -434,8 +434,8 @@ class PairsTrader(TradingAgent):
         self.z: float | None = None
 
     def act(self, ctx: SimulationContext, tag: str) -> None:
-        leader_mark = float(ctx.mark(self.leader))
-        follower_mark = float(ctx.mark(self.follower))
+        leader_mark = ctx.mark_float(self.leader)
+        follower_mark = ctx.mark_float(self.follower)
         leader_value = leader_mark * ctx.tick_size(self.leader)
         follower_value = follower_mark * ctx.tick_size(self.follower)
         spread = deterministic_log(leader_value) - deterministic_log(follower_value)

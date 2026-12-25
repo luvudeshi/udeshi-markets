@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from fractions import Fraction
+from typing import NamedTuple
 
 from udeshi_markets._engine import Side
 from udeshi_markets.analytics.running import (
@@ -52,14 +52,13 @@ from udeshi_markets.simulation import (
 BPS = 10_000.0
 
 
-@dataclass(frozen=True, slots=True)
-class TradeRecord:
+class TradeRecord(NamedTuple):
     time: int
     instrument: int
     price: int  # Ticks.
     quantity: int
     sign: int  # +1 if the buyer was the aggressor, -1 if the seller was.
-    mid_before: Fraction | None  # Ticks; None if the book was one-sided.
+    mid_before: float | None  # Ticks (exact: a half tick at most); None if the book was one-sided.
     buyer: int
     seller: int
 
@@ -133,7 +132,7 @@ class MarketObserver(SimulationObserver):
         self.equity: dict[int, list[float]] = {pid: [] for pid in simulation.participants}
         self.exposure: dict[int, list[float]] = {pid: [] for pid in simulation.participants}
         self.trades: list[TradeRecord] = []
-        self.mid_after: dict[int, Fraction | None] = {}  # Trade index -> mid at t + horizon.
+        self.mid_after: dict[int, float | None] = {}  # Trade index -> mid at t + horizon.
         self.submitted: list[int] = [0] * count  # Shares in accepted orders, per instrument.
         self.submitted_by: dict[int, int] = dict.fromkeys(simulation.participants, 0)
         # (due time, trade, its index in the record if recorded), in order.
@@ -151,22 +150,25 @@ class MarketObserver(SimulationObserver):
 
     def on_order(self, event: OrderEvent) -> None:
         intent = event.intent
+        instrument, quantity = intent.instrument, intent.quantity
         if not event.result.accepted:
             return  # A rejected order never reached the book: nothing was submitted to it.
-        self.submitted[intent.instrument] += intent.quantity
+        self.submitted[instrument] += quantity
         self.submitted_by[event.participant_id] = (
-            self.submitted_by.get(event.participant_id, 0) + intent.quantity
+            self.submitted_by.get(event.participant_id, 0) + quantity
         )
-        mid = None
-        if event.bid_before is not None and event.ask_before is not None:
-            mid = Fraction(event.bid_before + event.ask_before, 2)
-        for trade in event.result.trades:
+        if not event.trades:
+            return
+        mid = _midpoint(event.bid_before, event.ask_before)
+        sign = 1 if intent.side is Side.BUY else -1
+        aggregates = self.aggregates[instrument]
+        for trade in event.trades:
             record = TradeRecord(
-                trade.timestamp,
-                trade.instrument,
+                event.time,
+                instrument,
                 trade.price,
                 trade.quantity,
-                1 if trade.aggressor_side is Side.BUY else -1,
+                sign,
                 mid,
                 trade.buyer,
                 trade.seller,
@@ -175,11 +177,10 @@ class MarketObserver(SimulationObserver):
             if self.record:
                 index = len(self.trades)
                 self.trades.append(record)
-            self._pending.append((trade.timestamp + self.markout_ns, record, index))
-            aggregates = self.aggregates[record.instrument]
+            self._pending.append((event.time + self.markout_ns, record, index))
             aggregates.trades += 1
             aggregates.volume += record.quantity
-            aggregates.buyer_initiated += record.sign > 0
+            aggregates.buyer_initiated += sign > 0
             aggregates.without_quote += mid is None
 
     # ---- Driving --------------------------------------------------------------------------------
@@ -204,12 +205,12 @@ class MarketObserver(SimulationObserver):
             while self._next_sample <= now:
                 self._next_sample += self.interval_ns
 
-    def _measure(self, trade: TradeRecord, before: Fraction, after: Fraction) -> None:
+    def _measure(self, trade: TradeRecord, before: float, after: float) -> None:
         """Adds a trade's effective spread, realized spread and price impact (bps) to its
         instrument's volume-weighted sums. Markouts fall due in trade order, so the sums are
         taken in the order the batch definition takes them."""
         aggregates = self.aggregates[trade.instrument]
-        m, m_after, p, s = float(before), float(after), trade.price, trade.sign
+        m, m_after, p, s = before, after, trade.price, trade.sign
         weight = float(trade.quantity)
         aggregates.measured += 1
         aggregates.weights.add(weight)
@@ -217,10 +218,9 @@ class MarketObserver(SimulationObserver):
         aggregates.realized.add(2 * s * (p - m_after) / m * BPS * weight)
         aggregates.impact.add(2 * s * (m_after - m) / m * BPS * weight)
 
-    def _mid(self, instrument: int) -> Fraction | None:
+    def _mid(self, instrument: int) -> float | None:
         exchange = self.simulation.exchange
-        bid, ask = exchange.best_bid(instrument), exchange.best_ask(instrument)
-        return None if bid is None or ask is None else Fraction(bid + ask, 2)
+        return _midpoint(exchange.best_bid(instrument), exchange.best_ask(instrument))
 
     def _sample(self, now: int) -> None:
         simulation = self.simulation
@@ -230,10 +230,10 @@ class MarketObserver(SimulationObserver):
         self._last_sample = now
         if self.record:
             self.times.append(now)
-        marks = [float(mark) for mark in simulation.marks()]
+        marks: list[float] = []
         for i, series in enumerate(self.series):
             bid, ask = exchange.best_bid(i), exchange.best_ask(i)
-            mid = None if bid is None or ask is None else (bid + ask) / 2
+            mid = _midpoint(bid, ask)
             spread = None if bid is None or ask is None else ask - bid
             book = exchange.book_snapshot(i, self.depth_levels)
             bid_depth = sum(level.quantity for level in book.bids)
@@ -246,21 +246,20 @@ class MarketObserver(SimulationObserver):
                 series.ask_depth.append(ask_depth)
                 series.fundamentals.append(fundamental)
             self._aggregate_sample(i, mid, spread, bid_depth, ask_depth, fundamental)
-        for pid in self.equity:
+            marks.append(simulation.mark_float(i) if mid is None else mid)
+        for pid, aggregates in self.participant_aggregates.items():
             portfolio = simulation.portfolio(pid)
             value = 0.0
             exposure = 0.0
-            for i, tick in enumerate(self._ticks):
-                quantity = portfolio.position(i)
+            for quantity, mark, tick in zip(portfolio.positions(), marks, self._ticks, strict=True):
                 if quantity:
-                    worth = quantity * marks[i] * tick
+                    worth = quantity * mark * tick
                     value += worth
                     exposure += abs(worth)
-            equity = float(portfolio.cash) + value
+            equity = portfolio.cash_float + value
             if self.record:
                 self.equity[pid].append(equity)
                 self.exposure[pid].append(exposure)
-            aggregates = self.participant_aggregates[pid]
             aggregates.sharpe.add(equity)
             aggregates.drawdown.add(equity)
             aggregates.exposure.add(exposure)
@@ -314,6 +313,11 @@ class MarketObserver(SimulationObserver):
     @property
     def periods_per_hour(self) -> float:
         return 3600 * SECOND / self.interval_ns
+
+
+def _midpoint(bid: int | None, ask: int | None) -> float | None:
+    """The midprice in ticks, or None if a side is empty."""
+    return None if bid is None or ask is None else (bid + ask) / 2
 
 
 def run_observed(simulation: Simulation, observer: MarketObserver) -> None:
