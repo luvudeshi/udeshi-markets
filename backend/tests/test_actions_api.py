@@ -1,4 +1,4 @@
-"""Visitor events, the input log, the user's fills and portfolio, flattening, and presets."""
+"""Visitor events, the input log, the user's orders, fills and portfolio, and presets."""
 
 from __future__ import annotations
 
@@ -379,6 +379,38 @@ def test_flatten_closes_a_position(client: TestClient) -> None:
     order(client, "ACME", side="sell", type="market", quantity=3)
     action(client, simulation_id, "stop")
     assert error_code(client.post("/api/markets/ACME/flatten")) == "invalid_state"
+
+
+def test_orders_of_every_market_are_listed_and_cancelled_together(client: TestClient) -> None:
+    simulation_id = quiet_market(client)
+    first = order(client, "ACME", side="buy", price=0.90, quantity=5)["order_id"]
+    second = order(client, "NOVA", side="sell", price=9.00, quantity=6)["order_id"]
+    third = order(client, "ACME", side="buy", price=0.80, quantity=7)["order_id"]
+    others_quote(client, simulation_id, ("sell", 0.90, 2), ("sell", 2.00, 9))
+    orders = get(client, "/api/orders", simulation_id=simulation_id)
+    assert [(o["order_id"], o["symbol"], o["remaining_quantity"]) for o in orders] == [
+        (first, "ACME", 3), (second, "NOVA", 6), (third, "ACME", 7),
+    ]  # fmt: skip
+    assert get(client, "/api/orders", symbol="ACME") == get(client, "/api/markets/ACME/orders")
+    assert error_code(client.get("/api/orders", params={"symbol": "ZZZ"})) == "unknown_symbol"
+
+    path = f"/api/simulations/{simulation_id}/stream"
+    with client.websocket_connect(path) as ws:
+        assert len(receive_snapshot(ws)["markets"][0]["book"]["bids"]) == 2
+        response = client.delete("/api/orders", params={"symbol": "ACME"})
+        assert response.json() == [
+            {"order_id": first, "symbol": "ACME", "cancelled_quantity": 3},
+            {"order_id": third, "symbol": "ACME", "cancelled_quantity": 7},
+        ]
+        assert receive_until(ws, "book")[-1]["bids"] == []
+    response = client.delete("/api/orders", params={"simulation_id": simulation_id})
+    assert [cancelled["order_id"] for cancelled in response.json()] == [second]
+    assert get(client, "/api/orders") == []
+    assert client.delete("/api/orders").json() == []  # Nothing to cancel is no error.
+
+    # Each is an input of the run, like a single cancel.
+    log = InputsOut.model_validate(get(client, f"/api/simulations/{simulation_id}/inputs"))
+    assert [item.type for item in log.inputs].count("cancel") == 3
 
 
 # ---- Presets -------------------------------------------------------------------------------------

@@ -5500,6 +5500,170 @@
         ]
       }
     },
+    "/api/orders": {
+      "delete": {
+        "description": "Cancels your resting orders. The answer lists those it cancelled: none is not an error.",
+        "operationId": "cancel_all_orders_api_orders_delete",
+        "parameters": [
+          {
+            "description": "Only this market. Default: all of them.",
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this market. Default: all of them.",
+              "title": "Symbol"
+            }
+          },
+          {
+            "description": "Defaults to the active (most recently created) simulation.",
+            "in": "query",
+            "name": "simulation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the active (most recently created) simulation.",
+              "title": "Simulation Id"
+            }
+          },
+          {
+            "description": "The simulation's control key, if it is ``controlled``.",
+            "in": "header",
+            "name": "X-Control-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The simulation's control key, if it is ``controlled``.",
+              "title": "X-Control-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CancelOut"
+                  },
+                  "title": "Response Cancel All Orders Api Orders Delete",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel All Orders",
+        "tags": [
+          "account"
+        ]
+      },
+      "get": {
+        "description": "Your resting orders in every market, oldest first.",
+        "operationId": "list_orders_api_orders_get",
+        "parameters": [
+          {
+            "description": "Only this market. Default: all of them.",
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this market. Default: all of them.",
+              "title": "Symbol"
+            }
+          },
+          {
+            "description": "Defaults to the active (most recently created) simulation.",
+            "in": "query",
+            "name": "simulation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the active (most recently created) simulation.",
+              "title": "Simulation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OpenOrderOut"
+                  },
+                  "title": "Response List Orders Api Orders Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Orders",
+        "tags": [
+          "account"
+        ]
+      }
+    },
     "/api/portfolio": {
       "get": {
         "description": "Your cash, P&L and positions, valued at the current marks.",
