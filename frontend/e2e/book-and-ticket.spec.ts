@@ -37,8 +37,8 @@ test("the order book shows the backend's book, level by level", async ({ page, r
   );
   await expect(panel.getByTestId("book-spread")).toHaveText(fmtNumber(book.spread, PRICE_DECIMALS));
 
-  // Every level, in the backend's order: bids best first; asks listed worst first so that the
-  // best ask sits next to the spread.
+  // Every level, best first on both sides. The asks are drawn from the bottom up, so that the
+  // best one sits next to the spread.
   const bids = panel.getByTestId("book-bid-row");
   const asks = panel.getByTestId("book-ask-row");
   await expect(bids).toHaveCount(book.bids.length);
@@ -46,7 +46,9 @@ test("the order book shows the backend's book, level by level", async ({ page, r
   const bidPrices = await bids.evaluateAll((rows) => rows.map((row) => row.dataset.price));
   const askPrices = await asks.evaluateAll((rows) => rows.map((row) => row.dataset.price));
   expect(bidPrices).toEqual(book.bids.map((level) => String(level.price)));
-  expect(askPrices).toEqual(book.asks.map((level) => String(level.price)).reverse());
+  expect(askPrices).toEqual(book.asks.map((level) => String(level.price)));
+  const [best, next] = [await asks.nth(0).boundingBox(), await asks.nth(1).boundingBox()];
+  expect(best!.y).toBeGreaterThan(next!.y);
   const [bestBid] = book.bids;
   await expect(bids.first()).toContainText(fmtInt(bestBid!.quantity));
   await expect(bids.first()).toContainText(fmtInt(bestBid!.cumulative_quantity));
@@ -107,21 +109,17 @@ test("a marketable order shows its fills, and the book follows", async ({ page, 
   const result = ticket.getByTestId("ticket-result");
   await expect(result).toHaveAttribute("data-status", "filled");
 
-  // The fills shown are the trades the tape records with the API user as buyer.
+  // The outcome shown is the trades the tape records with the API user as buyer.
   const tape = await getJson<TradeOut[]>(
     request,
     `/api/markets/ACME/trades?simulation_id=${simulation.id}&limit=50`,
   );
   const mine = tape.filter((trade) => trade.buyer === MANUAL_TRADER_ID);
   expect(mine.reduce((total, trade) => total + trade.quantity, 0)).toBe(3);
-  const fills = result.getByTestId("ticket-fill");
-  await expect(fills).toHaveCount(mine.length);
-  for (const [index, trade] of mine.entries()) {
-    await expect(fills.nth(index)).toHaveAttribute("data-trade-id", String(trade.trade_id));
-    await expect(fills.nth(index)).toContainText(
-      `${fmtInt(trade.quantity)} @ ${fmtNumber(trade.price, PRICE_DECIMALS)}`,
-    );
-  }
+  expect(mine).toHaveLength(1);
+  await expect(result).toContainText(
+    `Bought 3 ACME at ${fmtNumber(mine[0]!.price, PRICE_DECIMALS)}`,
+  );
 
   // The order was published at once, so the streamed book already shows its effect.
   const book = await getJson<OrderBookOut>(
@@ -141,5 +139,6 @@ test("an order the API rejects shows the API's error", async ({ page, request })
   await ticket.getByTestId("ticket-submit").click();
   const result = ticket.getByTestId("ticket-result");
   await expect(result).toHaveAttribute("data-status", "error");
+  await expect(result).toContainText("Prices here move in steps of 0.01");
   await expect(result).toContainText("invalid_price");
 });

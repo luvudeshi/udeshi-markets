@@ -229,14 +229,16 @@ export function cancelAll(api: Api, simulationId: string): Promise<void> {
  * cannot trade at a worse one.
  */
 export function pickLevel(api: Api, symbol: string, side: Side, price: number): void {
-  const { simulationId, status, closed } = useTerminal.getState();
+  const { simulationId, status, closed, connection, focused } = useTerminal.getState();
   if (simulationId === null) return;
   const { oneClick, refusedBy, pick } = useTicket.getState();
   const key = draftKey(simulationId, symbol);
   const draft = draftOf(useTicket.getState(), key);
   const quantity = parseQuantity(draft.quantity);
   const open = whyClosed(status, closed) === null && !refusedBy.has(simulationId);
-  if (oneClick && open && quantity !== null) {
+  // Just after another market is selected, or the stream is lost, the levels shown are old ones.
+  const current = connection === "live" && focused?.split("|")[0] === symbol;
+  if (oneClick && open && current && quantity !== null) {
     const time_in_force = draft.timeInForce;
     const order: OrderIn = { side, type: "limit", price, quantity, time_in_force };
     void sendOrder(api, simulationId, symbol, order);

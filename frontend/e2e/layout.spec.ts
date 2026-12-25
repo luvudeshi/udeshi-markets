@@ -61,6 +61,7 @@ test.describe("on a phone", () => {
       Book: page.getByTestId("orderbook"),
       Tape: page.getByTestId("trade-tape"),
       Trade: page.getByTestId("order-ticket"),
+      Portfolio: page.getByTestId("portfolio"),
       Agents: page.getByTestId("leaderboard"),
       News: page.getByTestId("news"),
     };
@@ -535,6 +536,15 @@ test("the pages pass axe's WCAG A and AA rules", async ({ page, request }) => {
   await page.waitForTimeout(500); // Rows fade in: measure them at full strength.
   expect(await violations(page)).toEqual([]);
   await page.getByRole("tab", { name: "Order entry" }).click();
+  expect(await violations(page)).toEqual([]);
+  await page.getByRole("radio", { name: "Sell" }).click(); // There are bids, and no asks.
+  await page.getByTestId("ticket-submit").click();
+  await expect(page.getByTestId("ticket-result")).toBeVisible();
+  await page.getByTestId("one-click").first().click();
+  expect(await violations(page)).toEqual([]);
+  await page.getByRole("tab", { name: "Portfolio" }).click();
+  await expect(page.getByTestId("portfolio-fill").first()).toBeVisible();
+  await page.waitForTimeout(500);
   expect(await violations(page)).toEqual([]);
   await page.goto("/experiments");
   await expect(page.getByTestId("experiment-form")).toBeVisible();

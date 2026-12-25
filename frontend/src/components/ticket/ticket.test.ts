@@ -4,6 +4,7 @@ import { useAccount } from "@/components/account/account-store";
 import { useView } from "@/components/shell/view-store";
 import { useToasts } from "@/components/ui/toast";
 import { ApiError, type Api } from "@/lib/api";
+import { candleKey } from "@/lib/stream/candles";
 import { useTerminal } from "@/lib/stream/store";
 import type { AccountFillOut, OrderIn, OrderOut } from "@/lib/types";
 
@@ -215,6 +216,8 @@ describe("trading", () => {
       simulationId: market,
       selectedSymbol: "ACME",
       closed: false,
+      connection: "live",
+      focused: candleKey("ACME", 5),
       status: { state: "running", time_seconds: 3, warming: false } as never,
       markets: { ACME: { symbol: "ACME", market: { tick_size: 0.01 } } } as never,
     });
@@ -300,6 +303,16 @@ describe("trading", () => {
       { side: "sell", type: "limit", price: 100.1, quantity: 25, time_in_force: "gtc" },
     ]);
     expect(draftOf(useTicket.getState(), key()).price).toBe("100.30"); // The ticket is left alone.
+  });
+
+  it("does not send at a price from a book that is out of date", () => {
+    useTicket.getState().setOneClick(true);
+    useTerminal.setState({ focused: candleKey("NOVA", 5) }); // ACME was selected a moment ago.
+    pickLevel(api, "ACME", "buy", 100);
+    useTerminal.setState({ focused: candleKey("ACME", 5), connection: "reconnecting" });
+    pickLevel(api, "ACME", "buy", 101);
+    expect(sent).toEqual([]);
+    expect(draftOf(useTicket.getState(), key()).price).toBe("101.00");
   });
 
   it("fills in the ticket instead where one click could not send", () => {

@@ -130,7 +130,9 @@ function TicketForm({ simulationId, symbol }: { simulationId: string; symbol: st
     );
   }, [arriving]);
 
-  const from = draft.price === "" ? best : parsePrice(draft.price);
+  // Steps go from the price there is, or with nobody to trade with from the last one there was.
+  const last = useTerminal((state) => state.markets[symbol]?.market.last_price ?? null);
+  const from = draft.price === "" ? (best ?? last) : parsePrice(draft.price);
   const move = (steps: number) => {
     if (from !== null) edit({ price: stepPrice(from, tick, steps, decimals) });
   };
