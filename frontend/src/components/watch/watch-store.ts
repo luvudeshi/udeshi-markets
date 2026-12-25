@@ -4,24 +4,42 @@ import { create } from "zustand";
 import { useTerminal } from "@/lib/stream/store";
 import type { AgentOut, TradeOut } from "@/lib/types";
 
+/** The most trades of the watched agent that are kept, and the endpoint's limit. */
+export const WATCHED_KEPT = 1_000;
+
 interface WatchStore {
   simulationId: string | null;
   agentId: number | null;
+  /** Its trades in one market, oldest first, gathered by useFollowWatched (null: none yet). */
+  held: { symbol: string; trades: readonly TradeOut[] } | null;
   /** Starts watching, on a market the agent trades in. */
   watch(simulationId: string, agent: Pick<AgentOut, "id" | "symbols">): void;
   stop(): void;
+  /** Starts gathering afresh: another agent, market or run. */
+  follow(symbol: string): void;
+  /** Adds the watched agent's among ``trades`` that are not held yet. */
+  gather(symbol: string, trades: readonly TradeOut[]): void;
 }
 
 export const useWatch = create<WatchStore>()((set) => ({
   simulationId: null,
   agentId: null,
+  held: null,
   watch: (simulationId, agent) => {
     const { selectedSymbol, selectSymbol } = useTerminal.getState();
     const [first] = agent.symbols;
     if (first !== undefined && !agent.symbols.includes(selectedSymbol ?? "")) selectSymbol(first);
-    set({ simulationId, agentId: agent.id });
+    set({ simulationId, agentId: agent.id, held: null });
   },
-  stop: () => set({ simulationId: null, agentId: null }),
+  stop: () => set({ simulationId: null, agentId: null, held: null }),
+  follow: (symbol) => set({ held: { symbol, trades: [] } }),
+  gather: (symbol, trades) =>
+    set((state) => {
+      const { held, agentId } = state;
+      if (held?.symbol !== symbol || agentId === null) return state;
+      const joined = withTrades(held.trades, trades, agentId);
+      return joined === held.trades ? state : { held: { symbol, trades: joined } };
+    }),
 }));
 
 /** The watched agent's id, in the simulation on screen (null: nobody is watched there). */
@@ -42,13 +60,25 @@ export function isParty(trade: Pick<TradeOut, "buyer" | "seller">, id: number | 
   return id !== null && (trade.buyer === id || trade.seller === id);
 }
 
-/** The fetched trades of one agent, then those the stream has brought since. Both are in order,
- * and trade ids increase with time. */
-export function withStreamedTrades(
-  fetched: readonly TradeOut[],
-  streamed: readonly TradeOut[],
+const NONE: readonly TradeOut[] = [];
+
+/** The watched agent's trades in ``symbol``, as far as they are known (null: nobody is watched). */
+export function useWatchedTrades(symbol: string | null): readonly TradeOut[] | null {
+  const id = useWatchedId();
+  return useWatch((state) =>
+    id === null ? null : state.held?.symbol === symbol ? state.held.trades : NONE,
+  );
+}
+
+/** ``held`` with those of ``trades`` that agent ``id`` was a side of, each once and in order
+ * (trade ids increase with time); ``held`` itself if none is new. */
+export function withTrades(
+  held: readonly TradeOut[],
+  trades: readonly TradeOut[],
   id: number,
-): TradeOut[] {
-  const last = fetched.at(-1)?.trade_id ?? 0;
-  return [...fetched, ...streamed.filter((t) => t.trade_id > last && isParty(t, id))];
+): readonly TradeOut[] {
+  const known = new Set(held.map((trade) => trade.trade_id));
+  const added = trades.filter((trade) => isParty(trade, id) && !known.has(trade.trade_id));
+  if (added.length === 0) return held;
+  return [...held, ...added].sort((a, b) => a.trade_id - b.trade_id).slice(-WATCHED_KEPT);
 }

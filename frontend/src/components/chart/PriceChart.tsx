@@ -20,9 +20,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/controls";
 import { useFlash } from "@/components/ui/useFlash";
-import { useWatchedTrades } from "@/components/watch/useWatchedTrades";
+import { useFollowWatched } from "@/components/watch/useFollowWatched";
 import { WatchChip } from "@/components/watch/WatchChip";
-import { useWatchedId } from "@/components/watch/watch-store";
+import { useWatchedId, useWatchedTrades } from "@/components/watch/watch-store";
 import { useApi } from "@/lib/api-context";
 import {
   DASH,
@@ -174,6 +174,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
   );
 
   const watchedId = useWatchedId();
+  useFollowWatched(symbol);
   const watchedTrades = useWatchedTrades(symbol);
 
   // ---- The chart: created once, fed by the effects below ---------------------------------

@@ -6,7 +6,7 @@ import { Empty } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { Segmented } from "@/components/ui/controls";
 import { DASH, decimalsOf, fmtInt, fmtNumber, fmtSimTime, participantTag } from "@/lib/format";
-import { isParty, useWatchedAgent } from "@/components/watch/watch-store";
+import { isParty, useWatchedAgent, useWatchedTrades } from "@/components/watch/watch-store";
 import { useTerminal } from "@/lib/stream/store";
 import { MANUAL_TRADER_ID, type AgentOut, type TradeOut } from "@/lib/types";
 
@@ -35,6 +35,7 @@ export function TradeTape() {
   const selected = useTerminal((state) => state.selectedSymbol);
   const watched = useWatchedAgent();
   const watchedId = watched?.id ?? null;
+  const watchedTrades = useWatchedTrades(selected);
   const [chosen, setChosen] = useState<Scope>("all");
   const scope = chosen === "watched" && watched === undefined ? "all" : chosen;
 
@@ -44,23 +45,20 @@ export function TradeTape() {
   );
 
   const executions = useMemo(() => {
-    const shown = scope === "selected" && selected !== null ? [selected] : symbols;
+    const shown = scope === "all" || selected === null ? symbols : [selected];
     const rows: Execution[] = [];
     for (const symbol of shown) {
       const market = markets[symbol];
       if (market === undefined) continue;
       const decimals = decimalsOf(market.market.tick_size);
       // Each market keeps its most recent trades, so their union holds the overall most recent.
-      const trades =
-        scope === "watched"
-          ? market.trades.filter((trade) => isParty(trade, watchedId))
-          : market.trades.slice(-TAPE_ROWS);
-      for (const trade of trades) rows.push({ symbol, decimals, trade });
+      const trades = scope === "watched" ? (watchedTrades ?? []) : market.trades;
+      for (const trade of trades.slice(-TAPE_ROWS)) rows.push({ symbol, decimals, trade });
     }
     // Trade ids are exchange-wide and increase with time: newest first.
     rows.sort((a, b) => b.trade.trade_id - a.trade.trade_id);
     return rows.slice(0, TAPE_ROWS);
-  }, [markets, symbols, scope, selected, watchedId]);
+  }, [markets, symbols, scope, selected, watchedTrades]);
 
   const party = (id: number | null) => {
     if (id === null) return { tag: DASH, you: false };
@@ -108,7 +106,11 @@ export function TradeTape() {
         {symbols.length === 0 ? (
           <SkeletonRows rows={16} columns={["24%", "12%", "14%", "8%", "12%", "12%"]} />
         ) : executions.length === 0 ? (
-          <Empty>No executions yet</Empty>
+          <Empty>
+            {scope === "watched" && watched !== undefined
+              ? `${participantTag(watched)} has not traded ${selected ?? "here"} yet`
+              : "No executions yet"}
+          </Empty>
         ) : (
           <table
             className="w-full border-collapse text-data whitespace-nowrap"
