@@ -33,6 +33,9 @@ test("the tour is offered once, and can be walked with the keyboard", async ({ p
   await expect(page.getByTestId("tour-next")).toBeFocused();
   for (let index = 0; index < 5; index += 1) {
     await expectStep(page, index);
+    // What can be done by hand is pointed out where it is.
+    if (index === 0) await expect(page.getByTestId("tour")).toContainText("Press a price");
+    if (index === 2) await expect(page.getByTestId("tour")).toContainText("Move the market");
     await page.keyboard.press("Enter");
   }
   await expect(page.getByTestId("tour")).toBeHidden();
@@ -66,4 +69,19 @@ test.describe("on a phone", () => {
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   });
+});
+
+test("the tour is not offered to somebody in the middle of something", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("quick-start").click();
+  await expect(page.getByTestId("stage")).toHaveCount(0);
+  for (let second = 0; second < 8; second += 1) {
+    await page.keyboard.press(second % 2 === 0 ? "2" : "1");
+    await page.waitForTimeout(1_000);
+  }
+  await expect(page.getByTestId("tour-offer")).toHaveCount(0);
+  await expect(page.getByTestId("tour-offer")).toBeVisible();
+  // A market that stands still is no time for it.
+  await page.getByTestId("sim-pause").click();
+  await expect(page.getByTestId("tour-offer")).toHaveCount(0);
 });

@@ -280,7 +280,7 @@ test("the top bar does not move while the page loads", async ({ page, request })
   expect(before.every((left) => left > 0)).toBe(true);
   release();
   await expect(page.getByTestId("sim-state")).toHaveText("paused");
-  await expect(page.getByTestId("skeleton")).toHaveCount(0);
+  await expect(page.locator("[data-testid=skeleton]:visible")).toHaveCount(0);
   expect(await places()).toEqual(before);
 });
 

@@ -5,8 +5,9 @@ import { useMemo, useState } from "react";
 import { Empty } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { Segmented } from "@/components/ui/controls";
-import { DASH, decimalsOf, fmtInt, fmtNumber, fmtSimTime, participantTag } from "@/lib/format";
+import { DASH, decimalsOf, fmtInt, fmtNumber, fmtSimTime } from "@/lib/format";
 import { isParty, useWatchedAgent, useWatchedTrades } from "@/components/watch/watch-store";
+import { useNames } from "@/lib/role";
 import { useTerminal } from "@/lib/stream/store";
 import { MANUAL_TRADER_ID, type AgentOut, type TradeOut } from "@/lib/types";
 
@@ -60,11 +61,12 @@ export function TradeTape() {
     return rows.slice(0, TAPE_ROWS);
   }, [markets, symbols, scope, selected, watchedTrades]);
 
+  const names = useNames();
   const party = (id: number | null) => {
     if (id === null) return { tag: DASH, you: false };
     const agent = participants.get(id);
     return {
-      tag: agent === undefined ? `#${id}` : participantTag(agent),
+      tag: agent === undefined ? `#${id}` : names.tag(agent),
       you: id === MANUAL_TRADER_ID,
     };
   };
@@ -84,7 +86,7 @@ export function TradeTape() {
                 ? (selected ?? "Selected")
                 : watched === undefined
                   ? ""
-                  : participantTag(watched)
+                  : names.tag(watched)
           }
           disabled={selected === null}
         />
@@ -108,7 +110,7 @@ export function TradeTape() {
         ) : executions.length === 0 ? (
           <Empty>
             {scope === "watched" && watched !== undefined
-              ? `${participantTag(watched)} has not traded ${selected ?? "here"} yet`
+              ? `${names.tag(watched)} has not traded ${selected ?? "here"} yet`
               : "No executions yet"}
           </Empty>
         ) : (

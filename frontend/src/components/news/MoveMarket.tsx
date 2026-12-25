@@ -7,6 +7,7 @@ import { useControls } from "@/components/controls/controls-store";
 import { Button, Segmented, Select, TextInput } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { fmtInt } from "@/lib/format";
+import { useWatching } from "@/lib/role";
 import { useSimulation } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
 import type { EventKind, SimulationOut } from "@/lib/types";
@@ -65,9 +66,17 @@ function useReadiness(simulation: SimulationOut | undefined): {
 export function MoveMarket() {
   const symbol = useTerminal((state) => state.selectedSymbol);
   const [sent, setSent] = useState<number | null>(null);
+  const watching = useWatching();
   return (
     <div data-testid="move-market">
-      {symbol !== null && <Composer symbol={symbol} onSent={setSent} />}
+      {watching ? (
+        <p className="border-b border-line p-2.5 leading-snug text-muted">
+          Whoever opened this market can publish news, shock a price or send a big order. What they
+          do shows here, with what the market did after it.
+        </p>
+      ) : (
+        symbol !== null && <Composer symbol={symbol} onSent={setSent} />
+      )}
       <Results sent={sent} />
     </div>
   );
@@ -259,7 +268,7 @@ function Results({ sent }: { sent: number | null }) {
         ))}
       </ol>
       <p className="px-2.5 py-2 text-muted">
-        This run can be replayed exactly, your events included.
+        This run can be replayed exactly, events included.
         <button
           type="button"
           onClick={() => simulationId !== null && void copyReplay(api, simulationId)}

@@ -18,7 +18,7 @@ export const STEPS: readonly Step[] = [
     text: "Each row is a price somebody is willing to pay (green) or to take (red), and for how many shares. When two sides agree on a price, they trade and the row shrinks.",
     hands: {
       selector: "[role=button], button",
-      text: "Pick a price here to put it in your own order.",
+      text: "Press a price to put it in an order of your own.",
     },
   },
   {
@@ -34,7 +34,7 @@ export const STEPS: readonly Step[] = [
     text: "Each item changes what a company is worth, and every trader hears it at once. The price follows as they act on it.",
     hands: {
       selector: "button",
-      text: "You can publish some yourself. Try +3% and watch the chart.",
+      text: "You can publish some yourself, under Move the market. Try +3% and watch the chart.",
     },
   },
   {

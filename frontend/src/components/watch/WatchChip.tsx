@@ -1,12 +1,7 @@
 "use client";
 
-import {
-  STRATEGY_COLORS,
-  STRATEGY_LABELS,
-  fmtSigned,
-  participantTag,
-  signClass,
-} from "@/lib/format";
+import { STRATEGY_COLORS, fmtSigned, signClass } from "@/lib/format";
+import { useNames } from "@/lib/role";
 
 import { useWatch, useWatchedAgent } from "./watch-store";
 
@@ -14,6 +9,7 @@ import { useWatch, useWatchedAgent } from "./watch-store";
 export function WatchChip({ symbol, trades }: { symbol: string | null; trades: number }) {
   const agent = useWatchedAgent();
   const stop = useWatch((state) => state.stop);
+  const names = useNames();
   if (agent === undefined) return null;
   const { symbols } = agent;
   const here = symbol === null || symbols.includes(symbol);
@@ -33,8 +29,8 @@ export function WatchChip({ symbol, trades }: { symbol: string | null; trades: n
             aria-hidden="true"
           />
           <span className="sr-only">Watching</span>
-          <span className="num font-medium">{participantTag(agent)}</span>
-          <span className="text-muted max-md:hidden">{STRATEGY_LABELS[agent.strategy]}</span>
+          <span className="num font-medium">{names.tag(agent)}</span>
+          <span className="text-muted max-md:hidden">{names.label(agent.strategy)}</span>
         </span>
         <span className={`num whitespace-nowrap ${signClass(agent.total_pnl)}`}>
           {fmtSigned(agent.total_pnl, 0)}
@@ -58,7 +54,7 @@ export function WatchChip({ symbol, trades }: { symbol: string | null; trades: n
       <button
         type="button"
         onClick={stop}
-        aria-label={`Stop watching ${participantTag(agent)}`}
+        aria-label={`Stop watching ${names.tag(agent)}`}
         title="Stop watching"
         className="w-6 shrink-0 border-l border-line-strong text-muted hover:bg-hover hover:text-text touch:w-11 touch:min-h-11"
       >

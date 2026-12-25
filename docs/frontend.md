@@ -76,8 +76,10 @@ the other.
   method of the client needs nothing more. Without storage, markets are remembered until the page
   is left.
 * **`useWatching()`** (`src/lib/role.ts`) is true when a market takes a key the visitor does not
-  have. The terminal then says so in a strip with *Open your own*, and leaves out the controls and
-  the ticket. With `UDESHI_OWNED_SIMULATIONS` off it is never true.
+  have. The terminal then says so in a strip with *Open your own*, and leaves out everything that
+  changes the market: the controls, the ticket, the presses in the book, the event form. The keys
+  for them say why. Orders sent by hand are the owner's there, so `useNames()` calls that
+  participant *Owner* and not *You*, and the portfolio is left out. With `UDESHI_OWNED_SIMULATIONS` off it is never true.
 
 What the panels cannot say is said over them. `useStage()` picks one card, and the panels behind
 it are dimmed and inert:

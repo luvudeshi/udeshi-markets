@@ -39,6 +39,8 @@ export interface Command {
 export interface CommandState {
   /** The simulation's state; undefined without one, or once the server ended its stream. */
   state: SimulationState | undefined;
+  /** It is somebody else's: it can be looked at, not changed. */
+  watching: boolean;
   speed: number;
   symbols: readonly string[];
   selectedSymbol: string | null;
@@ -66,6 +68,9 @@ export interface CommandActions {
   share(): void;
   copyReplay(): void;
   openInputs(): void;
+  /** The start screen, with every market there is to open. */
+  goToStart(): void;
+  takeTour(): void;
   openExperiments(): void;
   openPalette(): void;
   openShortcuts(): void;
@@ -107,8 +112,10 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
   const nothing = run === undefined ? "No market on screen" : null;
   const created = run === "created";
   const ended = run === "stopped" || run === "completed" || run === "failed";
+  // What changes the market is for its owner; what only shows something is for everybody.
+  const locked = nothing ?? (state.watching ? "Only its owner can: you are watching" : null);
   const inactive =
-    nothing ?? (ended ? "This run has ended" : created ? "Start the market first" : null);
+    locked ?? (ended ? "This run has ended" : created ? "Start the market first" : null);
   const main = MAIN_ACTION[run ?? "created"];
   const faster = SPEEDS.find((speed) => speed > state.speed);
   const slower = SPEEDS.findLast((speed) => speed < state.speed);
@@ -125,7 +132,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       section: "Run",
       keys: KEYS.toggle,
       keywords: "play stop",
-      blocked: nothing ?? (ended ? "This run has ended: reset it" : null),
+      blocked: locked ?? (ended ? "This run has ended: reset it" : null),
       run: () => actions.act(main.action),
     },
     {
@@ -134,7 +141,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       section: "Run",
       keys: KEYS.step,
       keywords: "next events",
-      blocked: nothing ?? (run === "paused" ? null : "Pause to go step by step"),
+      blocked: locked ?? (run === "paused" ? null : "Pause to go step by step"),
       run: () => actions.act("step"),
     },
     {
@@ -142,7 +149,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       title: "Speed up",
       section: "Run",
       keys: KEYS.faster,
-      blocked: nothing ?? (faster === undefined ? "This is the top speed" : null),
+      blocked: locked ?? (faster === undefined ? "This is the top speed" : null),
       run: () => faster !== undefined && actions.setSpeed(faster),
     },
     {
@@ -150,7 +157,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       title: "Slow down",
       section: "Run",
       keys: KEYS.slower,
-      blocked: nothing ?? (slower === undefined ? "This is the lowest speed" : null),
+      blocked: locked ?? (slower === undefined ? "This is the lowest speed" : null),
       run: () => slower !== undefined && actions.setSpeed(slower),
     },
     ...SPEEDS.map((speed) => ({
@@ -159,7 +166,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       section: "Run" as const,
       keywords: `speed ${speed}x`,
       quiet: true,
-      blocked: nothing ?? (speed === state.speed ? "Already so" : null),
+      blocked: locked ?? (speed === state.speed ? "Already so" : null),
       run: () => actions.setSpeed(speed),
     })),
     {
@@ -168,7 +175,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       section: "Run",
       keywords: "restart again seed",
       blocked:
-        nothing ?? (run === "running" ? "Pause first" : created ? "It has not started yet" : null),
+        locked ?? (run === "running" ? "Pause first" : created ? "It has not started yet" : null),
       run: () => actions.act("reset"),
     },
     {
@@ -225,7 +232,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       section: "Trade" as const,
       keys: KEYS[side],
       keywords: "order ticket trade",
-      blocked: nothing,
+      blocked: locked,
       run: () => actions.focusTicket(side),
     })),
     {
@@ -254,13 +261,13 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       section: "Move the market" as const,
       keywords,
       ...(key !== undefined && { keys: KEYS[key] }),
-      blocked: nothing,
+      blocked: locked,
       run: () => actions.moveMarket(kind),
     })),
     {
       id: "move",
-      title: "What your events did",
-      about: "Move the market, and see what your events did",
+      title: "See what events did",
+      about: "Move the market, and see what events did",
       section: "Move the market",
       keys: KEYS.move,
       keywords: "reaction result effect move",
@@ -274,7 +281,7 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       section: "Panels" as const,
       keywords: `panel show go ${keywords}`,
       ...(key !== undefined && { keys: KEYS[key] }),
-      blocked: null,
+      blocked: view === "portfolio" ? locked : nothing,
       run: () => actions.showPanel(view),
     })),
     {
@@ -310,6 +317,22 @@ export function buildCommands(state: CommandState, actions: CommandActions): Com
       keywords: "deterministic replay json orders events",
       blocked: nothing,
       run: () => actions.openInputs(),
+    },
+    {
+      id: "all-markets",
+      title: "All markets",
+      section: "More",
+      keywords: "start screen open presets leave home",
+      blocked: nothing,
+      run: () => actions.goToStart(),
+    },
+    {
+      id: "tour",
+      title: "Take the tour",
+      section: "More",
+      keywords: "help learn guide explain",
+      blocked: nothing,
+      run: () => actions.takeTour(),
     },
     {
       id: "experiments",

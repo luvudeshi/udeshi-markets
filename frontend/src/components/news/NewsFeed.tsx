@@ -8,6 +8,7 @@ import { Empty, Panel } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { useArrival } from "@/components/ui/useFlash";
 import { fmtPercent, fmtSigned, fmtSimTime } from "@/lib/format";
+import { useWatching } from "@/lib/role";
 import { useTerminal } from "@/lib/stream/store";
 import type { NewsOut } from "@/lib/types";
 
@@ -17,6 +18,11 @@ import { moveMarket, useNewsView, type NewsTab } from "./news-view";
 const TABS: readonly { id: NewsTab; label: string }[] = [
   { id: "headlines", label: "Headlines" },
   { id: "move", label: "Move the market" },
+];
+/** Where the visitor can only watch, the second tab shows what the owner did. */
+const WATCHER_TABS: typeof TABS = [
+  { id: "headlines", label: "Headlines" },
+  { id: "move", label: "Events" },
 ];
 
 const SENTIMENT: Record<NewsOut["sentiment"], { mark: string; className: string; label: string }> =
@@ -51,11 +57,12 @@ function keyed(news: readonly NewsOut[]): { key: string; item: NewsOut }[] {
 export function NewsFeed({ className = "" }: { className?: string }) {
   const tab = useNewsView((state) => state.tab);
   const count = useTerminal((state) => state.news.length);
+  const watching = useWatching();
   return (
     <Panel
       title={
         <Tabs
-          tabs={TABS}
+          tabs={watching ? WATCHER_TABS : TABS}
           value={tab}
           onChange={useNewsView.getState().show}
           label="News"
@@ -67,7 +74,7 @@ export function NewsFeed({ className = "" }: { className?: string }) {
       scrollLabel={tab === "headlines" ? "Published news" : undefined}
       actions={
         tab === "move" ? (
-          <KeyOf shortcut="move" />
+          !watching && <KeyOf shortcut="move" />
         ) : count > 0 ? (
           <span className="num text-2xs text-muted" data-testid="news-count">
             {count}
@@ -92,9 +99,12 @@ function Headlines() {
   const loading = useTerminal((state) => state.symbols.length === 0);
   const selected = useTerminal((state) => state.selectedSymbol);
   const known = useNewestAtSnapshot();
+  const watching = useWatching();
   if (news.length === 0) {
     return loading ? (
       <SkeletonRows rows={4} columns={["70%"]} height="h-11" />
+    ) : watching ? (
+      <Empty>No news yet. It shows here as it is published.</Empty>
     ) : (
       <Empty>
         <span>

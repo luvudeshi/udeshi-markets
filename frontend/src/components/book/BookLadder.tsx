@@ -54,27 +54,32 @@ interface RowProps {
   loaded: boolean;
   decimals: number;
   tabStop: boolean;
+  /** Null: it can only be read. */
+  verb: "Buy" | "Sell" | null;
 }
 
 /** One row of the ladder. Rows are slots: they stay where they are and what they show changes,
  * so the element under the pointer is the same one from press to release. */
 const LevelRow = memo(function LevelRow(props: RowProps) {
-  const { side, price, ticks, quantity, share, mine, pending, loaded, decimals } = props;
+  const { side, price, ticks, quantity, share, mine, pending, loaded, decimals, verb } = props;
   const ask = side === "ask";
-  const verb = ask ? "Buy" : "Sell";
+  const Row = verb === null ? "div" : "button";
   const shown = fmtNumber(price, decimals);
   return (
-    <button
-      type="button"
+    <Row
+      type={verb === null ? undefined : "button"}
       data-testid={ask ? "book-ask-row" : "book-bid-row"}
       data-price={price}
       data-side={side}
       data-mine={mine || undefined}
       data-loaded={loaded || undefined}
       data-gone={quantity === null || undefined}
-      data-roving=""
-      tabIndex={props.tabStop ? 0 : -1}
-      className={`group num relative h-(--row-book) shrink-0 cursor-pointer text-left text-data leading-(--row) outline-offset-[-1px] select-none hover:bg-hover active:bg-accent-soft touch:text-figure ${COLUMNS} ${
+      {...(verb !== null && { "data-roving": "", tabIndex: props.tabStop ? 0 : -1 })}
+      className={`num relative h-(--row-book) shrink-0 text-left text-data leading-(--row) touch:text-figure ${COLUMNS} ${
+        verb === null
+          ? ""
+          : "group cursor-pointer outline-offset-[-1px] select-none hover:bg-hover active:bg-accent-soft"
+      } ${
         loaded ? "shadow-[inset_0_0_0_1px_var(--color-accent)]" : ""
       } ${mine > 0 && !loaded ? "shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
     >
@@ -87,7 +92,7 @@ const LevelRow = memo(function LevelRow(props: RowProps) {
         className={`relative flex items-center gap-1.5 ${quantity === null ? "text-faint" : ask ? "text-ask" : "text-bid"} ${ask ? "" : "touch:order-2 touch:flex-row-reverse"}`}
       >
         {/* The row's name reads "Buy at 103.14 yours: 10 60 in 3 orders". */}
-        <span className="sr-only">{verb} at </span>
+        {verb !== null && <span className="sr-only">{verb} at </span>}
         {shown}
         {mine > 0 && <span className="sr-only">yours: </span>}
         {mine > 0 && (
@@ -119,7 +124,7 @@ const LevelRow = memo(function LevelRow(props: RowProps) {
           {verb}
         </span>
       </span>
-    </button>
+    </Row>
   );
 });
 
@@ -203,6 +208,7 @@ function Rows({
   deepest,
   mine,
   loadedPrice,
+  trades,
 }: {
   side: BookSide;
   levels: readonly HeldLevel[];
@@ -211,6 +217,8 @@ function Rows({
   deepest: number;
   mine: ReadonlyMap<number, Mine>;
   loadedPrice: number | null;
+  /** A press on a level is an order. */
+  trades: boolean;
 }) {
   const ask = side === "ask";
   if (levels.length === 0) {
@@ -234,6 +242,7 @@ function Rows({
         loaded={level.price === loadedPrice}
         decimals={decimals}
         tabStop={ask && slot === 0}
+        verb={trades ? (ask ? "Buy" : "Sell") : null}
       />
     );
   });
@@ -260,7 +269,8 @@ export function BookLadder({
 }: {
   book: OrderBookOut;
   decimals: number;
-  onPick: (side: BookSide, price: number) => void;
+  /** Null: the visitor only watches, and there is nothing to press. */
+  onPick: ((side: BookSide, price: number) => void) | null;
   /** Told when the rows start and stop holding their prices. */
   onAim?: (holding: boolean) => void;
 }) {
@@ -279,7 +289,7 @@ export function BookLadder({
   const onPointerDown = (event: PointerEvent) => {
     const row = event.button === 0 ? rowOf(event.target) : null;
     pressed.current = row === null ? null : read(row);
-    if (row !== null) aim(sideOf(row), true);
+    if (row !== null && onPick !== null) aim(sideOf(row), true);
   };
   const onClick = (event: MouseEvent) => {
     const row = rowOf(event.target);
@@ -287,7 +297,7 @@ export function BookLadder({
     const picked = event.detail === 0 && row !== null ? read(row) : pressed.current;
     pressed.current = null;
     if (picked === null || picked.row !== row) return; // Let go of somewhere else: a change of mind.
-    onPick(picked.side, picked.price);
+    onPick?.(picked.side, picked.price);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const from = rowOf(event.target);
@@ -310,6 +320,7 @@ export function BookLadder({
       deepest={deepest}
       mine={name === "ask" ? mine.ask : mine.bid}
       loadedPrice={loaded?.side === name ? loaded.price : null}
+      trades={onPick !== null}
     />
   );
   return (
@@ -319,7 +330,7 @@ export function BookLadder({
       onPointerDown={onPointerDown}
       onPointerMove={(event) => {
         const row = event.pointerType === "mouse" ? rowOf(event.target) : null;
-        if (row !== null) aim(sideOf(row), pressed.current !== null);
+        if (row !== null && onPick !== null) aim(sideOf(row), pressed.current !== null);
       }}
       onPointerUp={() => {
         if (pressed.current !== null) aim(pressed.current.side);

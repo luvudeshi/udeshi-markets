@@ -197,6 +197,7 @@ test("single keys can be turned off, and stay off", async ({ page, request }) =>
   await expect(chart).toHaveAttribute("data-symbol", "ACME");
   // The palette still opens, and leads to the way back.
   await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByRole("combobox", { name: "Find a command" })).toBeFocused();
   await page.keyboard.type("shortcuts");
   await page.keyboard.press("Enter");
   await page.getByTestId("single-keys").check();

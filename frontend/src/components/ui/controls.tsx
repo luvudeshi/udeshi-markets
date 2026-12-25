@@ -7,8 +7,8 @@ import { useRoving } from "./roving";
 type Tone = "default" | "primary" | "accent" | "bid" | "ask" | "ghost";
 
 /** "primary" is solid, and meant for the one action a view is about; "accent" invites without
- * claiming to be that. (Red text on a stronger red
- * than this one's under the pointer would be under 4.5:1.) */
+ * claiming to be that. (Red text on a stronger red than this one's under the pointer would be under
+ * 4.5:1.) */
 const TONES: Record<Tone, string> = {
   default: "border-line-strong bg-raised text-text hover:bg-hover",
   primary: "border-accent bg-accent text-bg hover:border-accent/85 hover:bg-accent/85",

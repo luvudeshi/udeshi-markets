@@ -25,14 +25,18 @@ export function ExecutionPanel({ className = "" }: { className?: string }) {
   const wide = useMediaQuery(WIDE);
   const watching = useWatching();
   const chosen = useView((state) => state.execution);
-  const execution = wide && chosen === "tape" ? "trade" : chosen;
+  // The portfolio of a market only watched is somebody else's.
+  const possible = watching && chosen === "portfolio" ? "trade" : chosen;
+  const execution = wide && possible === "tape" ? "trade" : possible;
   const show = useView((state) => state.show);
   return (
     <>
       <Panel
         title={
           <Tabs
-            tabs={wide ? TABS.slice(1) : TABS}
+            tabs={TABS.filter(
+              ({ id }) => !(wide && id === "tape") && !(watching && id === "portfolio"),
+            )}
             value={execution}
             onChange={show}
             label="Executions"
@@ -40,10 +44,12 @@ export function ExecutionPanel({ className = "" }: { className?: string }) {
           />
         }
         actions={
-          <span className="flex gap-1" title="Buy or sell from the keyboard">
-            <KeyOf shortcut="buy" />
-            <KeyOf shortcut="sell" />
-          </span>
+          !watching && (
+            <span className="flex gap-1" title="Buy or sell from the keyboard">
+              <KeyOf shortcut="buy" />
+              <KeyOf shortcut="sell" />
+            </span>
+          )
         }
         // On a phone the page's own tabs choose between the two.
         headerClassName="max-md:hidden"
@@ -60,8 +66,8 @@ export function ExecutionPanel({ className = "" }: { className?: string }) {
           <Activity mode={execution === "trade" ? "visible" : "hidden"}>
             {watching ? (
               <Empty>
-                Orders go into markets of your own. Open one above, and trade against everyone in
-                it.
+                Only its owner trades in this market. Open one of your own above, and trade against
+                everyone in it.
               </Empty>
             ) : (
               <OrderTicket />

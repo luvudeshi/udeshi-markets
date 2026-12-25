@@ -12,7 +12,8 @@ import { place, type Box, type Placed } from "./placement";
 import { STEPS, type Step } from "./steps";
 import { useTour } from "./tour-store";
 
-/** The market has had this long to make its own impression. */
+/** The market has had this long to make its own impression, and nobody is in the middle of
+ * something. */
 const OFFER_AFTER_MS = 6_000;
 
 /** The panel a step is about: the innermost section, as a chart sits inside its own. */
@@ -45,10 +46,21 @@ export function Tour({ ready }: { ready: boolean }) {
 
   useEffect(() => {
     if (!invite) return;
-    const timer = setTimeout(() => {
-      if (useTour.getState().step === null) useTour.getState().offer();
-    }, OFFER_AFTER_MS);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (useTour.getState().step === null) useTour.getState().offer();
+      }, OFFER_AFTER_MS);
+    };
+    wait();
+    window.addEventListener("pointerdown", wait, true);
+    window.addEventListener("keydown", wait, true);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointerdown", wait, true);
+      window.removeEventListener("keydown", wait, true);
+    };
   }, [invite]);
 
   if (!ready) return null;
@@ -56,7 +68,7 @@ export function Tour({ ready }: { ready: boolean }) {
   if (step !== null && current !== undefined) {
     return <StepCard index={step} step={current} watching={watching} />;
   }
-  return offering ? <Offer /> : null;
+  return offering && invite ? <Offer /> : null;
 }
 
 function Offer() {
@@ -65,7 +77,7 @@ function Offer() {
     <aside
       aria-label="Tour"
       data-testid="tour-offer"
-      className="animate-rise fixed right-3 bottom-3 z-30 flex items-center gap-3 border border-l-2 border-line-strong border-l-accent bg-raised py-2 pr-1.5 pl-3 shadow-[0_8px_24px_rgb(0_0_0/0.5)] max-md:inset-x-3"
+      className="animate-rise fixed inset-x-3 bottom-3 z-30 mx-auto flex w-fit items-center gap-3 border border-l-2 border-line-strong border-l-accent bg-raised py-2 pr-1.5 pl-3 shadow-[0_8px_24px_rgb(0_0_0/0.5)] max-md:w-auto"
     >
       <p className="max-md:flex-1">
         <span className="font-medium">New here?</span>{" "}

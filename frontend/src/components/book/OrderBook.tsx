@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { useApi } from "@/lib/api-context";
 import { decimalsOf, fmtInt, fmtSimTime } from "@/lib/format";
+import { useWatching } from "@/lib/role";
 import { useSelectedMarket, useTerminal } from "@/lib/stream/store";
 
 import { BookLadder } from "./BookLadder";
@@ -51,6 +52,7 @@ export function OrderBook({ className = "" }: { className?: string }) {
   const oneClick = useTicket((state) => state.oneClick);
   const [holding, setHolding] = useState(false);
   const symbol = selected?.symbol;
+  const watching = useWatching();
   const pick = useCallback(
     (side: BookSide, price: number) => {
       if (symbol !== undefined) pickLevel(api, symbol, side === "ask" ? "buy" : "sell", price);
@@ -89,17 +91,17 @@ export function OrderBook({ className = "" }: { className?: string }) {
           >
             {holding ? "holding still" : fmtSimTime(book.time_seconds, true)}
           </span>
-          <OneClickToggle />
+          {!watching && <OneClickToggle />}
         </>
       }
     >
       <div className="flex h-full min-h-0 flex-col">
-        {oneClick && <OneClickBanner symbol={book.symbol} />}
+        {oneClick && !watching && <OneClickBanner symbol={book.symbol} />}
         <BookLadder
           key={book.symbol}
           book={book}
           decimals={decimals}
-          onPick={pick}
+          onPick={watching ? null : pick}
           onAim={setHolding}
         />
         <DepthChart book={book} decimals={decimals} />

@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { fmtNumber, fmtSigned } from "../src/lib/format";
 import type { AgentOut, TimeseriesOut, TradeOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
-import { getJson, latestMarket, step, steppedMarket } from "./api";
+import { createSimulation, getJson, latestMarket, step, steppedMarket } from "./api";
 
 async function openAnalytics(page: Page) {
   await page.goto(latestMarket());
@@ -172,11 +172,9 @@ test("a watched agent's trades stay on the chart and the tape at full speed", as
 });
 
 test("a market without analytics says so, and is not asked again", async ({ page, request }) => {
-  await request.post(`${API_URL}/api/simulations`, {
-    data: {
-      instruments: [{ symbol: "SOLO", tick_size: 0.01, reference_price: 100 }],
-      duration_seconds: 600,
-    },
+  await createSimulation(request, {
+    instruments: [{ symbol: "SOLO", tick_size: 0.01, reference_price: 100 }],
+    duration_seconds: 600,
   });
   let asked = 0;
   page.on("request", (sent) => {

@@ -20,7 +20,10 @@ export interface Standing {
   pnl: number;
 }
 
-export function pnlSentence(standings: readonly Standing[]): string {
+/** ``watching``: the orders sent by hand are not the reader's own. */
+export function pnlSentence(standings: readonly Standing[], watching = false): string {
+  const name = (strategy: Strategy) =>
+    watching && strategy === "manual" ? "the owner's own trades" : STRATEGY_PLURALS[strategy];
   const sorted = [...standings].sort((a, b) => b.pnl - a.pnl);
   const [best, worst] = [sorted[0], sorted.at(-1)];
   if (best === undefined || worst === undefined || (best.pnl === 0 && worst.pnl === 0)) {
@@ -28,14 +31,14 @@ export function pnlSentence(standings: readonly Standing[]): string {
   }
   const zeroSum = "Every gain is somebody else's loss.";
   if (best.pnl < 0) {
-    return `Every group is behind, ${STRATEGY_PLURALS[worst.strategy]} the most. ${zeroSum}`;
+    return `Every group is behind, ${name(worst.strategy)} the most. ${zeroSum}`;
   }
   if (best.pnl === 0) {
-    return `${capitalised(STRATEGY_PLURALS[worst.strategy])} trail, and nobody here is ahead. ${zeroSum}`;
+    return `${capitalised(name(worst.strategy))} trail, and nobody here is ahead. ${zeroSum}`;
   }
-  const ahead = `${capitalised(STRATEGY_PLURALS[best.strategy])} lead`;
+  const ahead = `${capitalised(name(best.strategy))} lead`;
   if (worst.pnl >= 0) return `${ahead}. ${zeroSum}`;
-  return `${ahead}, ${STRATEGY_PLURALS[worst.strategy]} trail. ${zeroSum}`;
+  return `${ahead}, ${name(worst.strategy)} trail. ${zeroSum}`;
 }
 
 /** Fundamental traders act on a gap of about this many percent (their default threshold). */

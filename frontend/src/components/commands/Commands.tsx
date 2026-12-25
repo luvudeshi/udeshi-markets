@@ -12,13 +12,14 @@ import { buildCommands } from "@/lib/commands/registry";
 import { commandActions, commandState } from "./actions";
 import { restoreSingleKeys, useCommands } from "./commands-store";
 
-const CommandPalette = dynamic(() =>
-  import("./CommandPalette").then((module) => module.CommandPalette),
-);
+const loadPalette = () => import("./CommandPalette").then((module) => module.CommandPalette);
+const CommandPalette = dynamic(loadPalette);
 const ShortcutSheet = dynamic(() =>
   import("./ShortcutSheet").then((module) => module.ShortcutSheet),
 );
 
+/** The palette is fetched once the page has settled: whoever opens it goes straight on typing. */
+const PALETTE_AFTER_MS = 2_000;
 /** How long a key that must be pressed twice waits for the second time. */
 const CONFIRM_MS = 3_000;
 /** What Space already presses, when the keyboard is on it. */
@@ -35,6 +36,7 @@ function isTyping(target: Element | null): boolean {
 /** A dialog or a menu is open: its keys are its own. (The toasts are a popover too, but a manual
  * one, and always open.) */
 function isCovered(): boolean {
+  if (useCommands.getState().open !== null) return true; // Or about to be.
   return document.querySelector("dialog[open], [popover=auto]:popover-open") !== null;
 }
 
@@ -51,6 +53,10 @@ export function Commands() {
   const used = useCommands((state) => state.used);
 
   useEffect(restoreSingleKeys, []);
+  useEffect(() => {
+    const timer = setTimeout(() => void loadPalette().catch(() => {}), PALETTE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     /** The control the pointer pressed last, until the keyboard moves the focus. */
     let pointed: Element | null = null;

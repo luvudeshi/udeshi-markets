@@ -336,29 +336,31 @@ export function SimulationControls() {
             className="max-md:hidden"
           >
             <span>
-              New<span className="max-[90rem]:sr-only"> simulation</span>
+              New<span className="max-2xl:sr-only"> simulation</span>
             </span>
           </Button>
         )}
         {/* From where the bar has room for them; before, both are in the menu. */}
-        <Button
-          data-testid="open-move"
-          onClick={() => moveMarket()}
-          tone="accent"
-          className="max-xl:hidden narrow:hidden"
-          title="Publish news, cause a shock, send a big order"
-        >
-          Move the market
-          <span className="max-[90rem]:hidden">
-            <KeyOf shortcut="move" />
-          </span>
-        </Button>
+        {!watching && (
+          <Button
+            data-testid="open-move"
+            onClick={() => moveMarket()}
+            tone="accent"
+            className="max-xl:hidden narrow:hidden"
+            title="Publish news, cause a shock, send a big order"
+          >
+            Move the market
+            <span className="max-2xl:hidden">
+              <KeyOf shortcut="move" />
+            </span>
+          </Button>
+        )}
         <Button
           data-testid="open-palette"
           onClick={() => useCommands.getState().show("palette")}
           className="text-muted max-[90rem]:hidden narrow:hidden"
         >
-          <span className="max-2xl:sr-only">Commands</span> <KeyOf shortcut="palette" />
+          <span className="max-[100rem]:sr-only">Commands</span> <KeyOf shortcut="palette" />
         </Button>
         <SimulationMenu
           simulationId={simulationId}

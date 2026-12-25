@@ -31,6 +31,17 @@ test("the visitor who opened a market runs it; everybody else watches", async ({
   await ticket.getByRole("radio", { name: "Market" }).click();
   await ticket.getByTestId("ticket-submit").click();
   await expect(ticket.getByTestId("ticket-result")).toBeVisible();
+  await page.getByTestId("flatten").click();
+  await expect(page.getByTestId("position-strip")).toHaveAttribute("data-quantity", "0");
+  await ticket.getByRole("radio", { name: "Limit" }).click();
+  await ticket.getByLabel("Price", { exact: true }).fill("1");
+  await ticket.getByTestId("ticket-submit").click();
+  await expect(page.getByTestId("open-order-row")).toHaveCount(1);
+  await page.getByTestId("cancel-all").click();
+  await expect(page.getByTestId("open-order-row")).toHaveCount(0);
+  await page.getByTestId("open-move").click();
+  await page.getByTestId("event-submit").click();
+  await expect(page.getByTestId("event-card")).toBeVisible();
   await expect(page.getByTestId("watching-banner")).toHaveCount(0);
 
   const context = await browser.newContext({ viewport: { width: 1600, height: 960 } });
@@ -49,7 +60,24 @@ test("the visitor who opened a market runs it; everybody else watches", async ({
   await other.keyboard.press("Escape");
   await other.getByRole("tab", { name: "Order entry" }).click();
   await expect(other.getByTestId("order-ticket")).toHaveCount(0);
-  await expect(other.getByTestId("executions")).toContainText("markets of your own");
+  await expect(other.getByTestId("executions")).toContainText("Only its owner trades");
+  await expect(other.getByRole("tab", { name: "Portfolio" })).toHaveCount(0);
+
+  // What the owner did is there to be seen, under the owner's name, and nothing invites to more.
+  await expect(other.getByTestId("leaderboard")).toContainText("OWNER");
+  await expect(other.getByTestId("leaderboard")).not.toContainText("YOU");
+  const level = other.getByTestId("book-bid-row").first();
+  await expect(level).not.toHaveRole("button");
+  await level.click();
+  await expect(other.getByTestId("order-ticket")).toHaveCount(0);
+  for (const control of ["one-click", "open-move"]) {
+    await expect(other.getByTestId(control)).toHaveCount(0);
+  }
+  await other.getByRole("tab", { name: "Events" }).click();
+  await expect(other.getByTestId("event-card")).toBeVisible();
+  await expect(other.getByTestId("event-submit")).toHaveCount(0);
+  await other.keyboard.press("b");
+  await expect(other.getByTestId("toast").last()).toContainText("Only its owner can");
 
   // One click further it has one of its own, and the first is as it was.
   await other.getByTestId("open-own").click();

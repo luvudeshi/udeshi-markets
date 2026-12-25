@@ -6,6 +6,7 @@ import { describePassive } from "@/components/ticket/outcome";
 import { toast } from "@/components/ui/toast";
 import { useApi } from "@/lib/api-context";
 import { decimalsOf } from "@/lib/format";
+import { useWatching } from "@/lib/role";
 import { useTerminal } from "@/lib/stream/store";
 import type { AccountFillOut } from "@/lib/types";
 
@@ -41,18 +42,20 @@ function announcer() {
   };
 }
 
-/** Keeps the visitor's account (account-store.ts) for the simulation on screen. */
+/** Keeps the visitor's account (account-store.ts) for the simulation on screen. In one they only
+ * watch they have none: its orders and fills are the owner's. */
 export function AccountSync() {
   const api = useApi();
   const simulationId = useTerminal((state) => state.simulationId);
+  const watching = useWatching();
   useEffect(() => {
-    if (simulationId === null) return;
+    if (simulationId === null || watching) return;
     const { add, stop } = announcer();
     const unfollow = followAccount(api, simulationId, add);
     return () => {
       stop();
       unfollow();
     };
-  }, [api, simulationId]);
+  }, [api, simulationId, watching]);
   return null;
 }

@@ -16,7 +16,7 @@ import {
   runKey,
   useMarkets,
 } from "@/lib/markets";
-import { useWatching } from "@/lib/role";
+import { useNames, useWatching } from "@/lib/role";
 import { useSimulations } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
 import type { AgentOut } from "@/lib/types";
@@ -228,6 +228,7 @@ export function useNext() {
 
 /** The end of a run, with its result. The panels behind it stay to be read. */
 function Ended() {
+  const names = useNames();
   const { time, trades, best, you } = useResult();
   const { busy, again, fresh } = useNext();
   const read = () => {
@@ -251,7 +252,7 @@ function Ended() {
         {best !== undefined && (
           <Standing label={`Best trader: ${participantTag(best)}`} agent={best} />
         )}
-        {you !== undefined && <Standing label="You" agent={you} />}
+        {you !== undefined && <Standing label={names.label("manual")} agent={you} />}
       </dl>
       <div className="flex flex-wrap gap-2 max-md:flex-col">
         <Button

@@ -8,17 +8,16 @@ import { useWatch, useWatchedId } from "@/components/watch/watch-store";
 import { useApi } from "@/lib/api-context";
 import {
   DASH,
-  STRATEGY_LABELS,
   decimalsOf,
   fmtInt,
   fmtNumber,
   fmtPercent,
   fmtSigned,
   fmtSimTime,
-  participantTag,
   signClass,
 } from "@/lib/format";
 import { useMoment, usePoll } from "@/lib/hooks";
+import { useNames } from "@/lib/role";
 import { useTerminal } from "@/lib/stream/store";
 import type { AgentDetailOut } from "@/lib/types";
 
@@ -96,6 +95,7 @@ export function AgentDrawer({
       ),
     ),
   );
+  const names = useNames();
   const watching = useWatchedId() === agentId;
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -140,11 +140,11 @@ export function AgentDrawer({
         <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line px-3 touch:h-12 touch:pr-1">
           <h2 id="agent-drawer-title" className="flex min-w-0 items-baseline gap-2">
             <span className="num text-figure font-medium whitespace-nowrap text-text">
-              {agent === undefined ? `#${agentId}` : participantTag(agent)}
+              {agent === undefined ? `#${agentId}` : names.tag(agent)}
             </span>
             {agent !== undefined && (
               <span className="truncate text-muted">
-                {STRATEGY_LABELS[agent.strategy]} · {agent.name}
+                {names.label(agent.strategy)} · {agent.name}
               </span>
             )}
           </h2>

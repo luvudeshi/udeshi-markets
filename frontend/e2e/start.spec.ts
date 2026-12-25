@@ -402,7 +402,7 @@ test("a slower speed than asked for, and other viewers, are shown", async ({ pag
   await expect(speed).toHaveText("38× of 100×");
   await expect(viewers).toContainText("3");
   // The bar has room for both on a laptop too.
-  for (const width of [1280, 1360, 1440]) {
+  for (const width of [1280, 1360, 1440, 1536, 1600]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(speed).toBeInViewport({ ratio: 1 });
     const [left, right] = [(await speed.boundingBox())!, (await viewers.boundingBox())!];

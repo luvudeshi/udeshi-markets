@@ -9,6 +9,7 @@ const press = (key: string, modifiers: Partial<Parameters<typeof keyName>[0]> = 
 
 const STATE: CommandState = {
   state: "running",
+  watching: false,
   speed: 10,
   symbols: ["ACME", "NOVA"],
   selectedSymbol: "ACME",
@@ -116,6 +117,18 @@ describe("the command list", () => {
     }
     for (const id of ["new-market", "shortcuts", "experiments"]) {
       expect(none.get(id).blocked, id).toBeNull();
+    }
+  });
+
+  it("changes nothing in somebody else's market, and still shows all of it", () => {
+    const { list, get } = commands({ watching: true, state: "paused" });
+    const changing = /^(toggle|step|faster|slower|speed-.*|reset|stop|buy|sell|cancel-all|flatten|event-.*|panel-portfolio)$/; // prettier-ignore
+    for (const { id, blocked } of list) {
+      if (changing.test(id)) expect(blocked, id).toMatch(/you are watching/);
+      else expect(blocked ?? "", id).not.toMatch(/watching/);
+    }
+    for (const id of ["share", "move", "panel-book", "symbol-NOVA", "new-market"]) {
+      expect(get(id).blocked, id).toBeNull();
     }
   });
 

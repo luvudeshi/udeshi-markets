@@ -7,7 +7,6 @@ import { SkeletonRows } from "@/components/ui/Skeleton";
 import {
   DASH,
   STRATEGY_COLORS,
-  STRATEGY_LABELS,
   decimalsOf,
   fmtDuration,
   fmtInt,
@@ -15,8 +14,8 @@ import {
   fmtPercent,
   fmtSigned,
   fmtSimTime,
-  strategyCode,
 } from "@/lib/format";
+import { useNames, useWatching } from "@/lib/role";
 import { useTerminal } from "@/lib/stream/store";
 import type { Strategy, TimeseriesOut } from "@/lib/types";
 
@@ -129,6 +128,7 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
   const imbalance = now(market?.imbalance);
   const volatility = now(market?.volatility_per_hour);
   const decimals = decimalsOf(tick);
+  const watching = useWatching();
   const chart = { times, cursor, onCursor: setPointed };
 
   return (
@@ -143,6 +143,7 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
         value={cursor === null ? `after ${fmtDuration(Math.floor(time))}` : fmtSimTime(time)}
         sentence={pnlSentence(
           curves.map(({ strategy, values }) => ({ strategy, pnl: values[index] ?? 0 })),
+          watching,
         )}
         className="h-72 @min-[42rem]:row-span-2 @min-[42rem]:h-auto"
         testId="analytics-pnl"
@@ -309,8 +310,9 @@ function PnlChart({
   cursor: number | null;
   onCursor: (time: number | null) => void;
 }) {
+  const names = useNames();
   const summary = curves
-    .map(({ strategy, values }) => `${STRATEGY_LABELS[strategy]} ${fmtSigned(values[index], 0)}`)
+    .map(({ strategy, values }) => `${names.label(strategy)} ${fmtSigned(values[index], 0)}`)
     .join(", ");
   return (
     <TimeChart
@@ -343,6 +345,7 @@ function EndLabels({
   index: number;
   times: readonly number[];
 }) {
+  const names = useNames();
   const wide = plot.width >= NAMES_FROM;
   const ends = curves.map(({ values }) => plot.y(values.at(-1) ?? 0));
   const at = spreadLabels(ends, LABEL_GAP, plot.top + 5, plot.bottom - 3);
@@ -360,7 +363,7 @@ function EndLabels({
               strokeOpacity={0.8}
             />
             <text x={from + 18} y={y} dy="0.33em" fill="var(--color-muted)" className="text-2xs">
-              {wide ? STRATEGY_LABELS[strategy] : strategyCode(strategy)}
+              {wide ? names.label(strategy) : names.code(strategy)}
             </text>
             <text
               x={plot.width}

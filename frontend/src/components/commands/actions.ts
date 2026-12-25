@@ -9,9 +9,12 @@ import { moveMarket } from "@/components/news/news-view";
 import { useView, type View } from "@/components/shell/view-store";
 import { draftKey, useTicket } from "@/components/ticket/ticket-store";
 import { cancelAll, flatten } from "@/components/ticket/trading";
+import { useTour } from "@/components/tour/tour-store";
 import { toast } from "@/components/ui/toast";
 import type { Api } from "@/lib/api";
 import type { CommandActions, CommandState } from "@/lib/commands/registry";
+import { goToStart } from "@/lib/markets";
+import { isWatching } from "@/lib/role";
 import { chartInterval, intervalOptions } from "@/lib/stream/intervals";
 import { useTerminal } from "@/lib/stream/store";
 
@@ -44,6 +47,7 @@ export function commandState(): CommandState {
   const current = status !== null && status.id === simulationId && connection !== "closed";
   const pending = asked?.simulationId === simulationId ? asked?.speed : undefined;
   return {
+    watching: isWatching(),
     state: current ? status.state : undefined,
     speed: pending ?? status?.speed ?? 1,
     symbols,
@@ -165,6 +169,8 @@ export function commandActions(api: Api, router: ReturnType<typeof useRouter>): 
       const { simulationId } = useTerminal.getState();
       if (simulationId !== null) window.open(api.inputsUrl(simulationId), "_blank", "noopener");
     },
+    goToStart,
+    takeTour: () => useTour.getState().begin(),
     openExperiments: () => router.push("/experiments"),
     openPalette: () => useCommands.getState().show("palette"),
     openShortcuts: () => useCommands.getState().show("shortcuts"),

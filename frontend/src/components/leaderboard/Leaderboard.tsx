@@ -8,16 +8,15 @@ import { Segmented } from "@/components/ui/controls";
 import {
   DASH,
   STRATEGY_COLORS,
-  STRATEGY_LABELS,
   fmtInt,
   fmtNumber,
   fmtPercent,
   fmtSigned,
-  participantTag,
   signClass,
   strategyCode,
 } from "@/lib/format";
 import { useWatch, useWatchedId } from "@/components/watch/watch-store";
+import { useNames } from "@/lib/role";
 import { useTerminal } from "@/lib/stream/store";
 import type { AgentOut, Strategy } from "@/lib/types";
 
@@ -92,6 +91,7 @@ export function Leaderboard({ filter }: { filter: StrategyFilter }) {
   const [open, setOpen] = useState<{ simulationId: string; agentId: number } | null>(null);
 
   const watchedId = useWatchedId();
+  const names = useNames();
   const present = usePresent();
   const activeFilter: StrategyFilter =
     filter !== "all" && present.includes(filter) ? filter : "all";
@@ -212,13 +212,13 @@ export function Leaderboard({ filter }: { filter: StrategyFilter }) {
                         style={{ background: STRATEGY_COLORS[agent.strategy] }}
                         aria-hidden="true"
                       />
-                      {participantTag(agent)}
+                      {names.tag(agent)}
                       {/* With a mouse. The keyboard and a finger find the same in the detail. */}
                       <button
                         type="button"
                         tabIndex={-1}
                         title={watched ? "Stop watching" : "Mark its trades on the chart and tape"}
-                        aria-label={`${watched ? "Stop watching" : "Watch"} ${participantTag(agent)}`}
+                        aria-label={`${watched ? "Stop watching" : "Watch"} ${names.tag(agent)}`}
                         aria-pressed={watched}
                         data-testid="row-watch"
                         onClick={(event) => {
@@ -239,7 +239,7 @@ export function Leaderboard({ filter }: { filter: StrategyFilter }) {
                     </span>
                   </td>
                   <td className="hidden px-2 text-muted @xl:table-cell">
-                    {STRATEGY_LABELS[agent.strategy]}
+                    {names.label(agent.strategy)}
                   </td>
                   <td
                     className={`num px-2 text-right ${signClass(agent.total_pnl)}`}

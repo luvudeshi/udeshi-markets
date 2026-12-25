@@ -128,6 +128,12 @@ describe("the sentences", () => {
     ]);
     expect(text).toContain("Fundamental traders lead, market makers trail.");
     expect(pnlSentence([{ strategy: "random", pnl: 0 }])).toContain("Nobody");
+    const hand = [
+      { strategy: "manual", pnl: 2 },
+      { strategy: "random", pnl: -2 },
+    ] as const;
+    expect(pnlSentence(hand)).toMatch(/^You lead, random traders trail/);
+    expect(pnlSentence(hand, true)).toMatch(/^The owner's own trades lead/);
     expect(
       pnlSentence([
         { strategy: "random", pnl: -5 },

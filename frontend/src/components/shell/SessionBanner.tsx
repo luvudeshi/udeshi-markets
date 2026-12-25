@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { fmtCompact, fmtSigned, fmtSimTime, participantTag, signClass } from "@/lib/format";
 import { goToStart, openDefault, runKey, useMarkets } from "@/lib/markets";
-import { useWatching } from "@/lib/role";
+import { useNames, useWatching } from "@/lib/role";
 import { useTerminal } from "@/lib/stream/store";
 import type { AgentOut } from "@/lib/types";
 
@@ -155,6 +155,7 @@ function Result({ label, agent }: { label: string; agent: AgentOut }) {
 }
 
 function Ended() {
+  const names = useNames();
   const { time, trades, best, you } = useResult();
   const { busy, again, fresh } = useNext();
   return (
@@ -168,7 +169,7 @@ function Ended() {
         </span>
       )}
       {best !== undefined && <Result label={`Best: ${participantTag(best)}`} agent={best} />}
-      {you !== undefined && <Result label="You" agent={you} />}
+      {you !== undefined && <Result label={names.label("manual")} agent={you} />}
       <span className="flex flex-wrap gap-2 md:ml-auto">
         <Button aria-disabled={busy !== null} onClick={again}>
           {busy === "again" ? "Starting…" : "Run it again"}
