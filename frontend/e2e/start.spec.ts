@@ -423,6 +423,10 @@ test("a slower speed than asked for, and other viewers, are shown", async ({ pag
       socket.send(JSON.stringify(frame));
     });
   });
+  // Everywhere but on a Mac the keys are written "Ctrl K", which takes more room than "⌘K".
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "platform", { get: () => "Win32" }),
+  );
   await page.goto(latestMarket());
   const speed = page.getByTestId("achieved-speed");
   const viewers = page.getByTestId("viewers");
@@ -434,7 +438,9 @@ test("a slower speed than asked for, and other viewers, are shown", async ({ pag
     await expect(speed).toBeInViewport({ ratio: 1 });
     const [left, right] = [(await speed.boundingBox())!, (await viewers.boundingBox())!];
     expect(left.x + left.width).toBeLessThan(right.x);
-    await expect(page.getByTestId("sim-menu")).toBeInViewport({ ratio: 1 });
+    // Clear of the edge, too: another system's fonts can be a little wider.
+    const menu = (await page.getByTestId("sim-menu").boundingBox())!;
+    expect(width - menu.x - menu.width, `at ${width}`).toBeGreaterThanOrEqual(12);
   }
 });
 

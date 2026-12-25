@@ -13,6 +13,7 @@ What has been built, the decisions behind it, and what is next. The requirements
 | 4 | Analytics, experiments, Monte Carlo, PostgreSQL | **Done.** Documented metrics, an experiment framework, persistent experiments in the API. |
 | 5 | Next.js frontend, WebSocket integration, visualisations | **Done.** A live trading terminal and an experiment dashboard, tested end to end against the real backend. |
 | 6 | Benchmarks, profiling, optimisation, documentation | **Done.** Measured benchmarks; three optimisations from two profiles (engine about 2×, live analytics constant-time). |
+| After 6 | A faster and friendlier terminal: presets, moving the market, trading by hand, analytics | **Done.** Simulation about 2.2× faster with identical results; a budgeted runner; a new way in; phone layout. |
 
 ## Phase 1: matching engine
 
@@ -563,6 +564,50 @@ reruns, and their min–max ranges are published.
 * The analytics' raw record (samples, trades) still grows with the run; only the per-request
   time is constant.
 * The Python kernel (about 30 µs per order) dominates end-to-end simulation speed.
+
+## After phase 6: faster, and better to use
+
+The brief was "much better, faster, better features, make it feel better". It was built in two
+waves, first the API and the kernel, then the terminal's features on top of them.
+
+**Delivered:**
+* **Kernel.** About 155,000 events/s against 69,000 before, on the same machine in turns, with
+  identical digests, books, portfolios and streamed messages
+  ([benchmarking.md](benchmarking.md)).
+* **Runner.** Each tick has a time budget, shared between the running markets, so a market at
+  100× no longer keeps the API from answering. The achieved speed is measured and shown.
+  Unwatched markets can rest.
+* **Presets and warm-up.** Five markets that open already trading.
+* **Visitor events.** News, shocks, big orders and volatile spells, with what the price did after
+  each. Visitor inputs are logged and can be replayed (`python -m udeshi_api.replay`). Runs
+  without them have the digests they always had.
+* **Stream.** A compact format that sends only what changed and carries the forming candle, with
+  limits on the number of streams.
+* **Terminal.** A start screen, the market in the address, a tour, trading from the book, a
+  portfolio, analytics over the run, an agent's trades on the chart, a command palette with
+  shortcuts, experiments asked as questions, and a phone layout.
+* **Control keys.** A market can belong to whoever opened it, so that others only watch
+  (`UDESHI_OWNED_SIMULATIONS`).
+
+**Decisions:**
+* The terminal still computes nothing financial: reactions, standings and series come from the
+  API.
+* A price pressed in the book is the price at the moment of the press. A pressed row holds it
+  while the book moves.
+* Deploy the API first, then the terminal, and only then turn on control keys: each step works
+  with what is live before it.
+
+**Found while checking:**
+* **The chart could open on a market's first candles and stay there.** The chart library takes up
+  a range with its next frame, and candles that came before that frame put the newest outside it.
+  They are now framed again until the range has been drawn. The test draws frames slowly, since a
+  fast machine hides the bug.
+* **A finger that had rested on the chart stopped the page from scrolling** until the next tap. The
+  crosshair now goes when the finger lifts.
+* **CDP's `synthesizeScrollGesture` does not move the finger in Chromium on Linux**, only down and
+  up. The swipe tests send the touches themselves.
+
+**Not verified:** real phones, Safari, Firefox and screen readers.
 
 ## Working conventions
 

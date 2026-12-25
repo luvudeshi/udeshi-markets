@@ -8,8 +8,8 @@ environment for studying the resulting market behaviour.
 
 **Live demo:** https://udeshi-markets.vercel.app. The terminal is on Vercel; the API runs on
 Render's free plan, which sleeps when idle, so the first visit after a quiet spell can wait
-about a minute. Press *Quick start* to run a market. See
-[docs/deployment.md](docs/deployment.md).
+about a minute. Press *Open the market*, then try to move it: publish a headline, or trade
+against the agents. See [docs/deployment.md](docs/deployment.md).
 
 **Status:** all six phases are complete:
 - the matching engine;
@@ -68,7 +68,12 @@ Sell 10 @ 101, Sell 5 @ 102, then Buy 12 @ 102
   - REST endpoints for the simulation lifecycle, market data (book, tape, OHLCV bars) and
     manual order entry.
   - A WebSocket stream with bounded per-client queues.
-  - A live runner that paces simulated time by measured wall-clock time × speed.
+  - A live runner that paces simulated time by measured wall-clock time × speed, within a
+    budget per tick, so that a busy market never keeps the API from answering. Where the
+    machine cannot keep up, it says what speed it achieves.
+  - Five preset markets, warmed up so that each opens already trading.
+  - Visitors can cause news, price shocks, big orders and volatile spells. Every input is
+    logged, and `python -m udeshi_api.replay` runs a market again with them.
   - One error format for every failure.
 
 ## Trading agents and market dynamics (Python)
@@ -111,23 +116,35 @@ Details: [docs/quantitative-metrics.md](docs/quantitative-metrics.md) and
 
 ![The trading terminal: markets, chart, order book, leaderboard and trade tape](docs/images/terminal.png)
 
+- **One press opens a market** that is already trading, or one of four that behave differently:
+  a news day, a thin market, a momentum bubble, liquidity stress. A short tour points out
+  what to look at. The address holds the market, so a link shares it.
 - **Live market views**, updated over one WebSocket per simulation:
   - market overview;
   - order book ladder with depth chart;
-  - candlestick chart with volume, trade prints, news markers and the hidden fundamental value;
+  - candlestick chart with the candle still forming, trade prints, news markers and the hidden
+    fundamental value;
   - trade tape naming buyer and seller;
-  - sortable agent leaderboard with per-agent detail;
-  - order entry as the API user.
-- **Simulation controls:** start, pause, resume, step, stop, reset and speed, plus a
-  configuration dialog for the agent population and the market environment.
-- **Experiment dashboard** (below): create sweeps and Monte Carlo runs, watch them progress, see each
-  metric's distribution per sweep point, and compare points with Welch's t-test.
+  - sortable agent leaderboard with per-agent detail, and any agent's trades on the chart.
+- **Trading by hand.** Press a price in the book to fill in the ticket, or trade in one click;
+  a pressed row keeps its price while the book moves. Orders, positions, fills and profit are
+  beside it.
+- **Moving the market.** Publish a headline, shock the hidden value, sweep the book or raise the
+  volatility, then see what the price did 1 to 120 simulated seconds later.
+- **Analytics.** Profit per strategy, price against value, spread, book balance and volatility,
+  over the whole run.
+- **Keyboard and phone.** A command palette (⌘K) and single-key shortcuts, and a layout for
+  phones with one panel at a time.
+- **Experiment dashboard** (below). Four questions run at a click and are answered in words, with
+  how often chance alone would do the same; or design a sweep, see each metric's distribution
+  and compare points with Welch's t-test.
 - **Display only.** Every number on screen is computed by the backend (even the cumulative
   depth). The TypeScript types are generated from the API's OpenAPI schema.
 - **Tested:**
-  - unit tests of the stream reducer and connection;
+  - unit tests of the stream reducer, the connection, the candles and the chart's drawing;
   - Playwright tests that drive the real backend and check the values shown against the REST
-    API.
+    API, including on a phone's screen, with a slow device, and through a server restart;
+  - accessibility checks with axe.
 
 ![The experiment dashboard: a market-maker sweep's spread distribution per point, summaries and a comparison](docs/images/experiments.png)
 
@@ -161,8 +178,9 @@ results from CI, and the profiles behind the optimisations are in
   * mixed flow 14.5 → 26.7 M ops/s;
   * random cancels on a 1M-order book 3.1 → 14.9 M ops/s;
   * allocations per resting order 1.0 → 0.003.
-* **The Python simulation.** The default 26-agent market runs at about 87,000 events/s,
-  roughly 1,400 simulated seconds per second. The live analytics the terminal polls now cost
+* **The Python simulation.** The default 26-agent market runs at about 155,000 events/s, roughly
+  2,500 simulated seconds per second. The version before ran 69,000 events/s in the same
+  comparison, and every result is identical. The live analytics the terminal polls now cost
   0.6 ms per request at any run length; at 2 simulated hours they cost 130 ms before.
 
 ## Quick start
@@ -308,10 +326,10 @@ scope:
 - **Scale.** Instruments sharded across cores, since books are independent.
 - **Order types.** Stop, iceberg, post-only and fill-or-kill orders, and order modification
   instead of cancel-and-replace.
-- **Simulation speed.** The Python kernel (about 30 µs per order) bounds end-to-end speed.
+- **Simulation speed.** The Python kernel (about 17 µs per order) bounds end-to-end speed.
   Moving the event loop or the portfolio accounting into C++ would be the next step.
-- **Terminal.** Push analytics, open orders and experiment progress over the WebSocket
-  instead of polling them.
+- **Terminal.** Push the analytics and experiment progress over the WebSocket instead of polling
+  them, and include what visitors did when a market is replayed from the terminal.
 
 ## Architecture
 

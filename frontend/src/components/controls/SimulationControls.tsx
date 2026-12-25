@@ -228,7 +228,7 @@ export function SimulationControls() {
       className="flex items-center gap-2 narrow:mt-2 narrow:flex-col narrow:items-stretch narrow:gap-1 narrow:[&_[role=radiogroup]>*]:flex-1"
       title={`Simulated seconds per second: ${withKey("slower", "slower")}, ${withKey("faster", "faster")}`}
     >
-      <span className={`label-caps ${narrow ? "" : "lg:max-[90rem]:sr-only"}`}>Speed</span>
+      <span className={`label-caps ${narrow ? "" : "lg:max-[104rem]:sr-only"}`}>Speed</span>
       <Segmented
         options={SPEEDS}
         value={speed ?? 1}

@@ -5,6 +5,7 @@ import { fmtNumber, fmtSigned } from "../src/lib/format";
 import type { AgentOut, TimeseriesOut, TradeOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
 import { createSimulation, getJson, latestMarket, step, steppedMarket } from "./api";
+import { touch } from "./touch";
 
 async function openAnalytics(page: Page) {
   await page.goto(latestMarket());
@@ -197,13 +198,7 @@ test.describe("on a phone", () => {
     const pnl = page.getByTestId("analytics-pnl");
     expect((await pnl.boundingBox())!.width).toBeGreaterThan(360);
     const chart = (await page.getByTestId("pnl-chart").boundingBox())!;
-    const session = await page.context().newCDPSession(page);
-    await session.send("Input.synthesizeScrollGesture", {
-      x: 150,
-      y: chart.y + 60,
-      yDistance: -250,
-      gestureSourceType: "touch",
-    });
+    await (await touch(page)).swipeUp(150, chart.y + 60, 250);
     await expect(page.getByTestId("analytics-spread")).toBeInViewport();
     expect(
       await page.evaluate(
