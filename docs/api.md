@@ -78,6 +78,8 @@ Every tick, the live runner advances a simulation by the wall-clock time that ha
   with at most four ticks of elapsed time.
 * What does not fit is dropped, not carried over. A market too busy for the host therefore runs
   slower than asked. It does not make each tick longer than the last until nothing else runs.
+* Simulations tick one at a time, and requests are served in between. Several busy markets slow
+  each other down, but hold a request up no longer than one does.
 * `effective_speed` says what was achieved over the last 2 seconds, in simulated seconds per
   second. It is `null` when the simulation is not running, warming up, idle, or has run for less
   than half a second.
