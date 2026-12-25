@@ -19,6 +19,7 @@ import { ErrorNote } from "./parts";
 import { QuestionBand } from "./QuestionBand";
 
 type Side = "list" | "form";
+const NONE: readonly ExperimentOut[] = [];
 const SIDES: readonly { id: Side; label: string }[] = [
   { id: "list", label: "Experiments" },
   { id: "form", label: "Design your own" },
@@ -37,17 +38,23 @@ export function ExperimentDashboard() {
     () => api.listExperiments(),
     (experiments) => (experiments.some((e) => isActive(e.status)) ? 1000 : 5000),
   );
-  const experiments = list.data ?? [];
-  // Until one is chosen, the most recent experiment is shown.
+  // One queued here counts at once, before the list has it: its question cannot be asked twice.
+  const [asked, setAsked] = useState<ExperimentOut | null>(null);
+  // And one deleted here is gone at once.
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const listed = (list.data ?? NONE).filter(({ id }) => id !== deleted);
+  if (asked !== null && listed.some(({ id }) => id === asked.id)) setAsked(null);
+  const experiments = asked === null ? listed : [...listed, asked];
   const [chosen, setChosen] = useState<string | null>(null);
+  // At first the most recent one is shown, and it stays when another visitor adds one.
+  const newest = experiments.at(-1);
+  if (chosen === null && newest !== undefined) setChosen(newest.id);
   const [side, setSide] = useState<Side>("list");
   const detail = useRef<HTMLDivElement>(null);
-  const selected =
-    chosen === null
-      ? experiments.at(-1)
-      : experiments.find((experiment) => experiment.id === chosen);
+  const selected = experiments.find((experiment) => experiment.id === chosen);
 
   function added(experiment: ExperimentOut) {
+    setAsked(experiment);
     setChosen(experiment.id);
     setSide("list");
     list.refresh();
@@ -72,7 +79,7 @@ export function ExperimentDashboard() {
       <div className="grid flex-1 grid-cols-1 gap-px bg-bg lg:grid-cols-[340px_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
         <div ref={detail} className="min-w-0 scroll-mt-px lg:order-last">
           {selected === undefined ? (
-            <Panel title="Results" className="[&>div]:min-h-48" testId="experiment-empty">
+            <Panel title="Results" className="h-full [&>div]:min-h-48" testId="experiment-empty">
               {list.data === undefined && list.error === null ? (
                 <SkeletonRows rows={6} columns={["40%", "20%"]} height="h-8" />
               ) : (
@@ -93,6 +100,7 @@ export function ExperimentDashboard() {
               onAsked={added}
               onChanged={list.refresh}
               onDeleted={() => {
+                setDeleted(selected.id);
                 setChosen(null);
                 list.refresh();
               }}

@@ -117,10 +117,12 @@ function Plot({
     plotBottom - ((value - axis.low) / (axis.high - axis.low)) * (plotBottom - plotTop);
   const clampY = (value: number) => Math.min(plotBottom, Math.max(plotTop, y(value)));
   const tick = (value: number) =>
-    value.toLocaleString("en-US", {
-      minimumFractionDigits: axis.decimals,
-      maximumFractionDigits: axis.decimals,
-    });
+    value
+      .toLocaleString("en-US", {
+        minimumFractionDigits: axis.decimals,
+        maximumFractionDigits: axis.decimals,
+      })
+      .replace("-", "−");
 
   return (
     <svg
@@ -278,7 +280,7 @@ function Plot({
                 fill={COLORS.mean}
               />
             )}
-            {!defined && (
+            {!defined && !empty && (
               <text
                 x={center}
                 y={(plotTop + plotBottom) / 2}

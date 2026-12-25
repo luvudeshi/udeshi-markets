@@ -48,7 +48,7 @@ export function AnswerPanel({
   onAsked: (experiment: ExperimentOut) => void;
 }) {
   const question = questionOf(experiment);
-  const { finding, error } = useFinding(experiment, metric);
+  const { finding, loading, error } = useFinding(experiment, metric);
   const { ask, asking } = useAsk(onAsked);
   const setting = onlySetting(experiment.request);
   if (setting === null) return null;
@@ -59,9 +59,11 @@ export function AnswerPanel({
       ? isActive(experiment.status)
         ? "Running…"
         : experiment.status === "completed"
-          ? error === null && finding === undefined
-            ? "Nothing to compare"
-            : "Reading the results…"
+          ? loading
+            ? "Reading the results…"
+            : error === null
+              ? "Nothing to compare"
+              : "The answer did not load"
           : `The experiment was ${experiment.status}`
       : supposed !== null
         ? VERDICTS[verdict]
@@ -78,7 +80,7 @@ export function AnswerPanel({
             tone="ghost"
             aria-disabled={asking}
             onClick={() => void ask(askedAgain(question, experiment))}
-            title="The same question put to 30 markets nobody has seen yet"
+            title="The same question put to 30 other markets"
           >
             Ask again with new seeds
           </Button>
@@ -86,9 +88,9 @@ export function AnswerPanel({
       }
     >
       <div className="grid gap-x-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="flex flex-col gap-2 px-3 py-3" aria-live="polite">
+        <div className="flex flex-col gap-2 px-3 py-3">
           {question !== undefined && <p className="text-muted">{question.title}</p>}
-          <p className="text-price font-medium" data-testid="answer-verdict">
+          <p className="text-price font-medium" data-testid="answer-verdict" aria-live="polite">
             {headline}
           </p>
           {finding !== undefined ? (
@@ -115,6 +117,7 @@ export function AnswerPanel({
 }
 
 const MARGIN = { top: 24, right: 12, bottom: 24, left: 52 };
+const NAME_LINE = 14;
 
 /** Each value's average with its 95% interval, over the runs it is the average of. */
 function MeansChart({
@@ -149,7 +152,9 @@ function MeansChart({
     ...[summary?.mean].filter((value): value is number => typeof value === "number"),
   ]);
   const axis = niceAxis(Math.min(...shown), Math.max(...shown), 4);
-  const bottom = height - MARGIN.bottom;
+  // Where the values do not fit with their unit, they stand alone and the setting is named below.
+  const short = columns.some(({ label }) => band < 7 * label.length);
+  const bottom = height - MARGIN.bottom - (short ? NAME_LINE : 0);
   const y = (value: number) =>
     bottom - ((value - axis.low) / (axis.high - axis.low)) * (bottom - MARGIN.top);
   const inside = (value: number) => Math.max(MARGIN.top, Math.min(bottom, y(value)));
@@ -199,8 +204,14 @@ function MeansChart({
               </text>
             </g>
           ))}
-          {columns.some(({ label }) => band < 7 * label.length) && (
-            <text x={4} y={height - 7} fill="var(--color-faint)" className="text-2xs">
+          {short && (
+            <text
+              x={(MARGIN.left + width - MARGIN.right) / 2}
+              y={height - 6}
+              textAnchor="middle"
+              fill="var(--color-faint)"
+              className="text-2xs"
+            >
               {settingName(setting.path)}
             </text>
           )}
@@ -262,14 +273,12 @@ function MeansChart({
               )}
               <text
                 x={x}
-                y={height - 7}
+                y={bottom + 17}
                 textAnchor="middle"
                 fill="var(--color-muted)"
                 className="text-2xs"
               >
-                {band < 7 * label.length
-                  ? settingShort(setting.path, setting.values[point] ?? 0)
-                  : label}
+                {short ? settingShort(setting.path, setting.values[point] ?? 0) : label}
               </text>
             </g>
           ))}

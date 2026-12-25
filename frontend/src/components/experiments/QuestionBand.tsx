@@ -51,8 +51,8 @@ export function QuestionBand({
           Ask the market
         </h2>
         <p className="text-muted">
-          One click runs the same market 30 times: ten random seeds for each of three settings. What
-          changes is then the setting, not luck.
+          One click runs 30 short markets: three settings, each with the same ten random seeds. The
+          answer says how often chance alone would do the same.
         </p>
       </div>
       <ul className="grid gap-px bg-line md:grid-cols-2 xl:grid-cols-4">
@@ -86,7 +86,7 @@ function QuestionCard({
   onSelect: (id: string) => void;
 }) {
   const { ask, asking } = useAsk(onAsked);
-  const { finding } = useFinding(experiment, question.metric);
+  const { finding, loading } = useFinding(experiment, question.metric);
   const active = experiment !== undefined && isActive(experiment.status);
   const answered = experiment?.status === "completed";
   const selected = experiment !== undefined && experiment.id === selectedId;
@@ -114,7 +114,7 @@ function QuestionCard({
         )}
       </h3>
       <p className="flex-1 text-muted">{question.how}</p>
-      <div className="flex min-h-6 items-center gap-2" aria-live="polite">
+      <div className="flex min-h-6 items-center gap-2" aria-live={active ? "off" : "polite"}>
         {active ? (
           <Progress
             done={experiment.runs_done}
@@ -124,7 +124,9 @@ function QuestionCard({
           />
         ) : answered ? (
           finding === undefined ? (
-            <span className="text-muted">Reading the results…</span>
+            <span className="text-muted">
+              {loading ? "Reading the results…" : "The answer did not load."}
+            </span>
           ) : (
             <p data-testid="question-answer">
               <span className="font-medium text-accent">
