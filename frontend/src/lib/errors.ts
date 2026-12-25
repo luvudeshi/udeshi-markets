@@ -25,6 +25,10 @@ function detailLine(item: unknown): string | null {
 
 export function describeError(error: unknown): ErrorDescription {
   if (error instanceof ApiError) {
+    if (error.code === "not_yours") {
+      const message = "You are watching this market. Only the visitor who opened it can change it.";
+      return { code: error.code, message, title: message, lines: ["Open your own to take part."] };
+    }
     const lines = Array.isArray(error.details)
       ? error.details.map(detailLine).filter((line): line is string => line !== null)
       : [];

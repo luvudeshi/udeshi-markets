@@ -5,10 +5,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { NAV } from "@/components/shell/TopBar";
 import { PHONE } from "@/components/shell/view-store";
+import { useTour } from "@/components/tour/tour-store";
 import { useMediaQuery } from "@/components/ui/motion";
 import { Select } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { usePoll } from "@/lib/hooks";
+import { deleteMarket, goToStart, nameOf, useMarkets } from "@/lib/markets";
+import { useOwned } from "@/lib/ownership";
 import { loadSimulations, useSimulations } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
 import type { SimulationOut, SimulationState } from "@/lib/types";
@@ -16,13 +19,15 @@ import type { SimulationOut, SimulationState } from "@/lib/types";
 import { ACTION_TITLES, type Action, type Run } from "./actions";
 import { useControls } from "./controls-store";
 import { fmtCreatedAt } from "./format";
+import { share } from "./share";
 
 const MENU_ID = "simulation-menu";
 const CONFIRM_MS = 4_000;
 
-/** What a run is called in the picker: what it was made of and when, not its id. */
-function nameOf(simulation: SimulationOut): string {
-  return `Seed ${simulation.seed} · ${simulation.state} · ${fmtCreatedAt(simulation.created_at)}`;
+/** A market in the picker: what it is called, what it is doing, and when it was opened. */
+function describe(simulation: SimulationOut): string {
+  const doing = simulation.idle ? "resting" : simulation.state;
+  return `${nameOf(simulation)} · ${doing} · ${fmtCreatedAt(simulation.created_at)}`;
 }
 
 function Item({
@@ -64,6 +69,7 @@ export function SimulationMenu({
   busy,
   run,
   act,
+  watching,
   speed,
 }: {
   simulationId: string | null;
@@ -72,12 +78,16 @@ export function SimulationMenu({
   busy: boolean;
   run: Run;
   act: (action: Action) => void;
+  /** It is somebody else's: what would change it is left out. */
+  watching: boolean;
   /** The speed control, where it belongs in the menu. */
   speed: ReactNode;
 }) {
   const api = useApi();
   const phone = useMediaQuery(PHONE);
-  const version = useControls((store) => store.listVersion);
+  const version = useMarkets((store) => store.listVersion);
+  const owned = useOwned((store) => store.markets);
+  const viewers = useTerminal((store) => store.status?.viewers ?? 0);
   const menu = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState(false);
   const { list: simulations, listError } = useSimulations();
@@ -102,13 +112,16 @@ export function SimulationMenu({
   const remove = (id: string) =>
     run(async () => {
       setConfirming(false);
-      await api.deleteSimulation(id);
-      const remaining = await api.listSimulations();
-      const next = remaining.find((simulation) => simulation.active) ?? remaining.at(-1);
-      useTerminal.getState().setSimulation(next?.id ?? null);
-      useControls.getState().simulationsChanged();
+      await deleteMarket(api, id);
       close();
     });
+
+  const mine = new Set(owned.map((market) => market.id));
+  const isMine = (simulation: SimulationOut) => mine.has(simulation.id);
+  const groups = [
+    ["Yours", simulations?.filter(isMine) ?? []],
+    ["Opened by others", simulations?.filter((simulation) => !isMine(simulation)) ?? []],
+  ] as const;
 
   return (
     <>
@@ -149,78 +162,123 @@ export function SimulationMenu({
             {simulationId !== null && entry === undefined && (
               <option value={simulationId}>{simulationId}</option>
             )}
-            {simulations?.map((simulation) => (
-              <option key={simulation.id} value={simulation.id}>
-                {nameOf(simulation)}
-              </option>
-            ))}
+            {groups.map(
+              ([label, group]) =>
+                group.length > 0 && (
+                  <optgroup key={label} label={label}>
+                    {group.map((simulation) => (
+                      <option key={simulation.id} value={simulation.id}>
+                        {describe(simulation)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ),
+            )}
           </Select>
           {listError !== null && (
             <p role="alert" className="text-ask">
               Could not refresh the list: {listError.message}
             </p>
           )}
+          {viewers > 1 && (
+            <p className="text-2xs text-muted">
+              <span className="num">{viewers}</span> people have it open, you included
+            </p>
+          )}
           {speed}
         </div>
         <div className="flex flex-col border-t border-line py-1">
-          {phone && (
-            <Item
-              data-testid="new-simulation"
-              onClick={() => {
-                close();
-                useControls.getState().openDialog();
-              }}
-            >
-              New simulation
-            </Item>
-          )}
-          {phone && state === "paused" && (
-            <Item
-              data-testid="sim-step"
-              aria-disabled={busy}
-              hint={ACTION_TITLES.step}
-              onClick={() => act("step")}
-            >
-              Step
-            </Item>
-          )}
-          {state === "paused" && (
-            <Item
-              data-testid="sim-reset"
-              disabled={busy}
-              hint={ACTION_TITLES.reset}
-              onClick={() => {
-                close();
-                act("reset");
-              }}
-            >
-              Reset
-            </Item>
-          )}
           <Item
-            data-testid="sim-stop"
-            disabled={busy || (state !== "running" && state !== "paused")}
-            hint={ACTION_TITLES.stop}
+            data-testid="go-to-start"
             onClick={() => {
               close();
-              act("stop");
+              goToStart();
             }}
           >
-            Stop
+            All markets
           </Item>
           <Item
-            danger
-            data-testid="sim-delete"
-            disabled={busy || simulationId === null}
+            data-testid="share-item"
+            disabled={simulationId === null}
             onClick={() => {
-              if (simulationId === null) return;
-              if (confirming) void remove(simulationId);
-              else setConfirming(true);
+              close();
+              void share();
             }}
           >
-            {confirming ? "Confirm delete" : "Delete"}
+            Share this market
+          </Item>
+          <Item
+            data-testid="start-tour"
+            disabled={state === undefined}
+            onClick={() => {
+              close();
+              useTour.getState().begin();
+            }}
+          >
+            Take the tour
           </Item>
         </div>
+        {!watching && (
+          <div className="flex flex-col border-t border-line py-1">
+            {phone && (
+              <Item
+                data-testid="new-simulation"
+                onClick={() => {
+                  close();
+                  useControls.getState().openDialog();
+                }}
+              >
+                New simulation
+              </Item>
+            )}
+            {phone && state === "paused" && (
+              <Item
+                data-testid="sim-step"
+                aria-disabled={busy}
+                hint={ACTION_TITLES.step}
+                onClick={() => act("step")}
+              >
+                Step
+              </Item>
+            )}
+            {state === "paused" && (
+              <Item
+                data-testid="sim-reset"
+                disabled={busy}
+                hint={ACTION_TITLES.reset}
+                onClick={() => {
+                  close();
+                  act("reset");
+                }}
+              >
+                Reset
+              </Item>
+            )}
+            <Item
+              data-testid="sim-stop"
+              disabled={busy || (state !== "running" && state !== "paused")}
+              hint={ACTION_TITLES.stop}
+              onClick={() => {
+                close();
+                act("stop");
+              }}
+            >
+              Stop
+            </Item>
+            <Item
+              danger
+              data-testid="sim-delete"
+              disabled={busy || simulationId === null}
+              onClick={() => {
+                if (simulationId === null) return;
+                if (confirming) void remove(simulationId);
+                else setConfirming(true);
+              }}
+            >
+              {confirming ? "Confirm delete" : "Delete"}
+            </Item>
+          </div>
+        )}
         {phone && (
           <nav aria-label="Main" className="flex border-t border-line">
             {NAV.map((item) => (

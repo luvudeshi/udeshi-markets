@@ -16,7 +16,7 @@ import type {
   SimulationOut,
   TradeOut,
 } from "../src/lib/types";
-import { getJson, steppedMarket } from "./api";
+import { getJson, steppedMarket, latestMarket } from "./api";
 
 const SYMBOLS = ["ACME", "NOVA", "QUANT", "ORBIT", "VECTOR"];
 const TRADING_AGENTS = 11; // SMALL_MARKET: 4 random, 2 makers, 2 momentum, 2 fundamental, 1 pairs.
@@ -36,7 +36,7 @@ test("the overview shows every market as the backend reports it, and selects one
   request,
 }) => {
   const simulation = await steppedMarket(request);
-  await page.goto("/");
+  await page.goto(latestMarket());
   const query = `simulation_id=${simulation.id}`;
   const markets = await getJson<MarketOut[]>(request, `/api/markets?${query}`);
   const analytics = await getJson<AnalyticsOut>(
@@ -83,7 +83,7 @@ test("the overview shows every market as the backend reports it, and selects one
 
 test("the tape names every trade's buyer and seller", async ({ page, request }) => {
   const simulation = await steppedMarket(request);
-  await page.goto("/");
+  await page.goto(latestMarket());
   const query = `simulation_id=${simulation.id}`;
   const agents = await getJson<AgentOut[]>(request, `/api/agents?${query}`);
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
@@ -136,7 +136,7 @@ test("the tape names every trade's buyer and seller", async ({ page, request }) 
 
 test("the leaderboard sorts by P&L in both directions", async ({ page, request }) => {
   const simulation = await steppedMarket(request);
-  await page.goto("/");
+  await page.goto(latestMarket());
   const agents = await getJson<AgentOut[]>(request, `/api/agents?simulation_id=${simulation.id}`);
   const byPnl = (sign: 1 | -1) =>
     [...agents]
@@ -168,7 +168,7 @@ test("an agent's detail shows its positions as the backend books them", async ({
   request,
 }) => {
   const simulation = await steppedMarket(request);
-  await page.goto("/");
+  await page.goto(latestMarket());
   const query = `simulation_id=${simulation.id}`;
   const agents = await getJson<AgentOut[]>(request, `/api/agents?${query}`);
   const trader = agents.find(

@@ -105,8 +105,8 @@ Every tick, the live runner advances a simulation by the wall-clock time that ha
 * Simulations tick one at a time, and requests are served in between. Several busy markets slow
   each other down, but hold a request up no longer than one does.
 * `effective_speed` says what was achieved over the last 2 seconds, in simulated seconds per
-  second. It is `null` when the simulation is not running, warming up, idle, or has run for less
-  than half a second.
+  second. A change of speed starts the measurement again. It is `null` when the simulation is not
+  running, warming up, idle, or has run at its present speed for less than half a second.
 
 Pacing never changes a run: event order, digest and analytics samples are the same at every
 speed.
@@ -274,7 +274,7 @@ stored per run, not the full time series.
    | `bars` | `symbol`, the newly closed OHLCV bars, and `omitted`. A jump in simulated time (a step to the end, a fast tick) can close many bars at once: the message carries the newest 1,000 and counts the rest in `omitted`; the history endpoint has them all. |
    | `news` | One published news item (the fields of `GET /api/news`), for subscribed symbols. It comes before the book and trade updates of the same tick. |
    | `event` | Something a visitor did ([Events](#events)): `kind` (the event's own type: `type` names the message), `id`, `time_seconds`, `symbol` and `description`. It comes before everything it caused; market-wide events go to every client. |
-   | `agents` | The leaderboard: every participant, as in `GET /api/agents`. Sent at most once per second of wall time, only when something in it changed, and only for simulations with agents or a market environment. |
+   | `agents` | The leaderboard: every participant, as in `GET /api/agents`. Sent at most once per second of wall time (and once more with the final standings when the run ends), only when something in it changed, and only for simulations with agents or a market environment. |
    | `closed` | The simulation was deleted; the server then closes the socket. |
 
 3. **No silent gaps.** Each client has a bounded buffer, so a slow client cannot stall the

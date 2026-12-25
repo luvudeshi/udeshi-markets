@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FLUSH_MS,
   StreamConnection,
+  GONE,
   retryDelay,
   type ConnectionState,
   type SocketLike,
@@ -59,12 +60,16 @@ function harness() {
   const sockets: FakeSocket[] = [];
   const batches: StreamMessage[][] = [];
   const states: [ConnectionState, string | null][] = [];
+  const codes: (number | undefined)[] = [];
   const invalid: unknown[] = [];
   const connection = new StreamConnection(
     ({ symbol, intervalSeconds }) => `ws://test/${symbol}/${intervalSeconds}`,
     {
       onMessages: (messages) => batches.push(messages),
-      onState: (state, detail) => states.push([state, detail]),
+      onState: (state, detail, code) => {
+        states.push([state, detail]);
+        codes.push(code);
+      },
       onInvalid: (data) => invalid.push(data),
     },
     FOCUS,
@@ -74,7 +79,7 @@ function harness() {
       return socket;
     },
   );
-  return { connection, sockets, batches, states, invalid };
+  return { connection, sockets, batches, states, codes, invalid };
 }
 
 describe("StreamConnection", () => {
@@ -225,6 +230,7 @@ describe("StreamConnection", () => {
     vi.advanceTimersByTime(60_000);
     expect(unknown.sockets).toHaveLength(1);
     expect(unknown.states.at(-1)).toEqual(["closed", "no simulation with id 'x'"]);
+    expect(unknown.codes.at(-1)).toBe(GONE);
 
     const full = harness();
     full.connection.start();
@@ -232,6 +238,7 @@ describe("StreamConnection", () => {
     vi.advanceTimersByTime(60_000);
     expect(full.sockets).toHaveLength(1);
     expect(full.states.at(-1)).toEqual(["closed", "too many viewers"]);
+    expect(full.codes.at(-1)).toBe(4429);
 
     const deleted = harness();
     deleted.connection.start();
@@ -241,6 +248,7 @@ describe("StreamConnection", () => {
     vi.advanceTimersByTime(60_000);
     expect(deleted.sockets).toHaveLength(1);
     expect(deleted.states.at(-1)?.[0]).toBe("closed");
+    expect(deleted.codes.at(-1)).toBe(GONE); // However the socket was closed.
   });
 
   it("stop() closes the socket and never reconnects", () => {

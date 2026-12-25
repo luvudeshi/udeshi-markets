@@ -19,7 +19,7 @@ allows `http://localhost:3000` and `http://127.0.0.1:3000`).
 
 | Route | Contents |
 | --- | --- |
-| `/` | The terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
+| `/` | The start screen for a visitor without a market ([The way in](#the-way-in)), else the terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
 | `/experiments` | The experiment dashboard: create experiments (with sweeps), follow their progress, inspect each metric's distribution per sweep point, and compare two points with Welch's t-test. |
 
 ![The terminal](images/terminal.png)
@@ -47,11 +47,62 @@ zooms the page into smaller ones): the `touch:` variant in `globals.css`.
 
 <img src="images/terminal-phone.png" alt="The terminal on a phone" width="300">
 
+### The way in
+
+A visitor lands (`components/shell/TerminalStream.tsx`):
+1. at the market in the address, `/?sim=<id>&symbol=<symbol>`;
+2. else at the last market they opened, if any;
+3. else on the start screen (`components/start/StartScreen.tsx`).
+
+Somebody else's market is never opened unasked. An inline script (`src/lib/early.ts`) follows the
+same rule before the first paint. It marks the root element `data-landing="start"` or `"market"`,
+which the `starting:` and `landed:` variants in `globals.css` read, so neither view flashes before
+the other.
+
+* **The address follows the terminal.** Another market is a new entry in the browser's history,
+  another symbol replaces the current one, and the first symbol is left out. Back and Forward
+  work, and *Share* copies the address (or opens the system's sheet on a touch screen).
+* **The start screen** offers the first preset as one button, the visitor's own markets, the other
+  presets with the API's measured summaries, and up to three running ones to watch. Those come
+  last, as they come and go, and must not move a choice from under the pointer.
+* **What to look at.** A preset's `watch` text stays in a strip above its market until it is put
+  away. On a phone it starts as two lines.
+* **`src/lib/markets.ts` opens, replays and deletes markets.** `openPreset`, `openMarket`,
+  `openLike` (the same configuration with changes, such as another seed), `runAgain` and
+  `deleteMarket` keep the lists, the address and the cards below in step.
+* **`src/lib/ownership.ts` keeps the visitor's last 12 markets** in `localStorage`: id,
+  [control key](api.md#control-keys) and creation request. The API client adds the key to every
+  request that changes a market, whether its id is in the path or in `simulation_id`, so a new
+  method of the client needs nothing more. Without storage, markets are remembered until the page
+  is left.
+* **`useWatching()`** (`src/lib/role.ts`) is true when a market takes a key the visitor does not
+  have. The terminal then says so in a strip with *Open your own*, and leaves out the controls and
+  the ticket. With `UDESHI_OWNED_SIMULATIONS` off it is never true.
+
+What the panels cannot say is said over them. `useStage()` picks one card, and the panels behind
+it are dimmed and inert:
+
+| Card | When |
+| --- | --- |
+| Opening | The market warms up (`warming`), with its simulated time as progress. The panels appear once, full. |
+| Waking | The server has not answered for 1.2 s: it is probably asleep. Only the elapsed time is shown, as nobody knows how much is left. The count goes on from the card to the start screen (`silence.ts`). After 90 s it says that the exchange is not answering, and keeps trying. On the start screen a market can be chosen meanwhile, and opens when the server answers. |
+| Gone | The market was deleted, evicted or lost in a restart (close code 4404 or a `closed` message). Its last data stays behind the card. A new market, a replay from the same request, and the start screen are one click away. If there is no data to show, the start screen says it. |
+| Ended | The run completed: its result, *Run it again* (same seed), *New seed*, or look around, which leaves a strip with the same choices. |
+
+A dropped connection gets a strip after 4 s. The bar shows how many people watch when it is more
+than one, and the speed achieved when it is under 85% of the one asked for ("38× of 100×"). From
+1024 to 1279 px the bar has no room for that; narrower, it is in the menu, beside the speed.
+
+**The tour** (`components/tour/`) is five cards beside the panels they describe (`steps.ts`). It is
+offered once, 6 s after a visitor's own or a watched market is live and running, and stays in the menu. A step
+brings its panel forward with `useView`. Its `hands` sentence appears only if the panel holds a
+control for it, and never to someone who only watches.
+
 ## Panels
 
 | Panel | Files | What it shows |
 | --- | --- | --- |
-| Top bar | `components/controls/` | One main button (start, pause, resume or reset, whichever the state calls for), step, simulated clock, state, and speed, with the run's progress along the bar's lower edge. The menu holds the simulation picker, reset, stop and delete. The configuration dialog has run settings, agent counts, market environment and the ACME/NOVA pair. A finished run is announced under the bar, with its trades and best result. With no simulation on the server, an overlay offers a quick start. |
+| Top bar | `components/controls/` | One main button (start, pause, resume or reset, whichever the state calls for), step, simulated clock, state, and speed, with the run's progress along the bar's lower edge. The menu holds the picker, the start screen, sharing, the tour, reset, stop and delete. The configuration dialog starts from the defaults or a preset, and has run settings, agent counts, market environment and the ACME/NOVA pair. |
 | Markets | `components/overview/` | Last price, change from the reference price, volume and volatility per hour for every symbol (selecting one points the other panels at it), the selected market's quote and session, and the totals of agents, trades and volume. |
 | Chart | `components/chart/` | Candles at 1 s to 5 m (5 s by default; only intervals the backend can aggregate to), the last one still forming, a volume pane, every recent trade as a dot at its exact time and price (at 1 s and 5 s), news markers, and the hidden fundamental value as a dashed line. All times are simulated. |
 | Order book | `components/book/` | Best bid, ask, mid and spread; the ladder (price, quantity, orders, cumulative quantity) with depth bars; a depth chart. |
@@ -96,8 +147,8 @@ flowchart LR
     loses nothing.
   * It gives up only when the server says the simulation or a symbol does not exist (close
     codes 4404 and 4400), that it has as many viewers as it may (4429), or that the simulation
-    was deleted (a `closed` message). A banner then gives the reason and offers to reload, and
-    the simulation's controls are disabled.
+    was deleted (a `closed` message). A refused viewer gets a strip with the reason and a retry;
+    for a market that is gone, see [the way in](#the-way-in).
   * Anything that is not a known message is reported to the console and ignored.
   * It is paused while the tab is hidden (below).
 * **A pure reducer.** `reduce(state, message)` (`src/lib/stream/reducer.ts`):
@@ -130,8 +181,8 @@ flowchart LR
   by every component (`src/lib/simulations.ts`), and simultaneous requests are one request.
   One made because something changed never shares an answer asked for before the change.
 * **A head start.** An inline script in the page's head (`src/lib/early.ts`) requests the list
-  and opens the active simulation's stream while the application is still loading. The
-  application takes both over.
+  and opens the stream of the market the visitor lands in, or requests the presets for the start
+  screen, while the application is still loading. The application takes them over.
 * **REST for everything else.** Panels fetch what the stream does not carry with `usePoll`
   (`src/lib/hooks.ts`). Examples:
   * live analytics;
@@ -145,6 +196,7 @@ flowchart LR
   * A new **version** is the same thing, changed: it fetches at once but keeps showing the old
     result until the new one arrives, so nothing blinks.
   * An answer that arrives after either changed is discarded.
+  * A simulation the server no longer has is not asked for again.
   * A failure is logged and retried (at the polling interval, or after 5 s), and the panel
     says what failed.
   * Polling is fixed, adaptive (an experiment list polls every second while something runs,
@@ -215,14 +267,15 @@ size is what is left to cut.
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, formatting, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
-| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
+| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, the address, the visitor's markets and their control keys, opening and replaying markets, where the tour's cards go, formatting, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
+| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `start.spec.ts` covers the way in: every landing, a server that is asleep or restarted, warm-up, and markets that are gone or finished. `owned.spec.ts` does the same with control keys on, and `tour.spec.ts` walks the tour with a keyboard and on a phone. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
 | Static | ESLint (Next's core-web-vitals and TypeScript rules, no warnings), `tsc --strict` with `noUncheckedIndexedAccess`, Prettier | |
 
 Playwright's configuration (`frontend/playwright.config.ts`) starts the API with `uv run` from
 the repository root (or `E2E_API_COMMAND`), and the terminal with `next build && next start`
-(or `E2E_WEB_COMMAND`), on ports `E2E_API_PORT` (8011) and `E2E_WEB_PORT` (3100). Tests run one
-at a time: they share one backend, and the terminal opens the most recent simulation.
+(or `E2E_WEB_COMMAND`), on ports `E2E_API_PORT` (8011) and `E2E_WEB_PORT` (3100). A second pair, five ports higher, runs
+with `UDESHI_OWNED_SIMULATIONS=true`. Tests run one at a time, as they share one backend, and
+open the market they created with `latestMarket()` (`e2e/api.ts`).
 
 ## Design
 
@@ -238,7 +291,7 @@ at a time: they share one backend, and the terminal opens the most recent simula
 * **Type.** IBM Plex Sans for text, IBM Plex Mono with tabular figures for every number.
   Numbers are right-aligned and use the instrument's tick decimals. Four sizes: 11 px labels
   and notes, 12 px data, 13 px figures, and 18 px for the midprice, the largest number on
-  screen. Nothing is smaller, and the first three grow by about a pixel on a monitor of 1920 px
+  screen, and the cards' titles. Only the start screen's headline is larger (28 px). Nothing is smaller, and the first three grow by about a pixel on a monitor of 1920 px
   or more. Panel names are in sentence case, field labels in small caps.
 * **Density.** Dense tables with rows of 19–22 px (24 px with a finger, 44 px where a row can be
   tapped), thin headers, and no cards or gradients.
@@ -304,6 +357,7 @@ book and the tape moving with the market, not from the page loading, so it grows
   per symbol that the store keeps, and the tape lists the latest 100.
 * **Autoscaling follows the candles.** The fundamental-value line can lie outside the visible
   price range; the legend always shows its value.
-* **No authentication.** The terminal trades as the one API user (participant 1,000,000).
-  The brief has no notion of user accounts.
+* **No authentication.** The terminal trades as the one API user (participant 1,000,000) of each
+  market. A control key keeps visitors out of each other's markets, but it is not an account:
+  clearing the browser's storage loses it, and the market can then only be watched.
 

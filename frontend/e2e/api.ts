@@ -30,11 +30,32 @@ async function ok<T>(response: Awaited<ReturnType<APIRequestContext["get"]>>): P
   return (await response.json()) as T;
 }
 
+let latest: string | null = null;
+
 export async function createSimulation(
   request: APIRequestContext,
   body: SimulationCreate = SMALL_MARKET,
 ): Promise<SimulationOut> {
-  return ok(await request.post(`${API_URL}/api/simulations`, { data: body }));
+  const created = await ok<SimulationOut>(
+    await request.post(`${API_URL}/api/simulations`, { data: body }),
+  );
+  latest = created.id;
+  return created;
+}
+
+/** The address of the market created last. (`/` alone opens a visitor's own market, and a test's
+ * browser has none: it would show the start screen.) */
+export function latestMarket(): string {
+  if (latest === null) throw new Error("no market was created");
+  return `/?sim=${latest}`;
+}
+
+/** An exchange with no markets at all. */
+export async function deleteAll(request: APIRequestContext): Promise<void> {
+  for (const { id } of await getJson<SimulationOut[]>(request, "/api/simulations")) {
+    const response = await request.delete(`${API_URL}/api/simulations/${id}`);
+    if (response.status() !== 204) throw new Error(`could not delete ${id}`);
+  }
 }
 
 export async function lifecycle(

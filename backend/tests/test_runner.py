@@ -246,6 +246,31 @@ async def test_the_effective_speed_is_the_requested_one_on_a_fast_host() -> None
     assert runner.effective_speed == 5.0
 
 
+async def test_the_effective_speed_is_not_measured_across_a_change_of_speed() -> None:
+    """Else 100x after 10x is reported as slowly gathering pace, on a host that keeps up."""
+    clock = WallClock()
+    simulation = Simulation(CONFIG, lambda: [Worker(clock)], track_changes=True)
+    simulation.start()
+    reported: list[float | None] = []
+
+    def quicken(_: Simulation) -> None:
+        session._speed = 100.0
+        reported.append(runner.effective_speed)  # Before it has run at it at all.
+
+    session = ScriptedSession(simulation, clock, ticks=1200, speed=5.0, script={600: quicken})
+    runner = runner_of(session, clock)
+    record = session.publish_changes
+
+    def publish() -> None:
+        reported.append(runner.effective_speed)
+        record()
+
+    session.publish_changes = publish  # type: ignore[method-assign]
+    await run_ticks(session, runner)
+    assert set(reported) == {None, 5.0, 100.0}
+    assert reported[599:603] == [5.0, None, None, None]
+
+
 async def test_a_warm_up_runs_ahead_of_the_clock_and_stops_exactly_at_its_end() -> None:
     clock = WallClock()
     simulation = Simulation(CONFIG, lambda: [Worker(clock, cost=1e-4)], track_changes=True)

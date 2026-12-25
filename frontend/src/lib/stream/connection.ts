@@ -23,7 +23,9 @@ export const FLUSH_MS = 90;
 /** A frame the browser never paints (a tab being hidden) must not hold messages back. */
 const FRAME_TIMEOUT_MS = 100;
 export const MAX_RETRY_MS = 5_000;
-const FINAL_CLOSE_CODES = new Set([4400, 4404, 4429]);
+/** The server has no such simulation (docs/api.md), which is also how a deleted one is reported. */
+export const GONE = 4404;
+const FINAL_CLOSE_CODES = new Set([4400, GONE, 4429]);
 
 /** What the stream sends books and bars for. */
 export interface StreamFocus {
@@ -33,7 +35,8 @@ export interface StreamFocus {
 
 export interface ConnectionCallbacks {
   onMessages(messages: StreamMessage[]): void;
-  onState(state: ConnectionState, detail: string | null): void;
+  /** ``code`` is why a connection is ``closed`` for good. */
+  onState(state: ConnectionState, detail: string | null, code?: number): void;
   /** Something that is not a known message (reported, then ignored). */
   onInvalid?(data: unknown): void;
 }
@@ -205,7 +208,8 @@ export class StreamConnection {
       if (this.stopped) return;
       if (this.ended || FINAL_CLOSE_CODES.has(event.code)) {
         this.ended = true;
-        this.callbacks.onState("closed", event.reason || "the simulation was deleted");
+        const code = FINAL_CLOSE_CODES.has(event.code) ? event.code : GONE;
+        this.callbacks.onState("closed", event.reason || "the simulation was deleted", code);
         return;
       }
       this.callbacks.onState("reconnecting", event.reason || null);

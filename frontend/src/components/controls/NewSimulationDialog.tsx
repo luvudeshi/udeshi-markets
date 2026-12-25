@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { Button, Field, TextInput } from "@/components/ui/controls";
+import { Button, Field, Select, TextInput } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { fmtInt } from "@/lib/format";
+import { usePoll } from "@/lib/hooks";
+import { openMarket } from "@/lib/markets";
+import { loadPresets } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
 
 import { useControls } from "./controls-store";
@@ -16,6 +19,7 @@ import {
   MARKET_FIELDS,
   RUN_FIELDS,
   agentTotal,
+  fromRequest,
   toRequest,
   type FieldKey,
   type FieldSpec,
@@ -81,7 +85,10 @@ export function NewSimulationDialog() {
 
   const set = (key: FieldKey, value: string) =>
     setValues((previous) => ({ ...previous, [key]: value }));
+  /** The preset the form was last filled in with. */
+  const [base, setBase] = useState("");
   const total = agentTotal(values);
+  const presets = usePoll(open ? "presets" : null, () => loadPresets(api), null).data ?? [];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -93,21 +100,16 @@ export function NewSimulationDialog() {
     }
     setBusy(true);
     setError(null);
+    const before = useTerminal.getState().simulationId;
     try {
-      const created = await api.createSimulation(result.request);
-      const controls = useControls.getState();
-      useTerminal.getState().setSimulation(created.id);
-      controls.simulationsChanged();
-      controls.closeDialog();
-      if (values.startNow) {
-        try {
-          await api.lifecycle(created.id, "start");
-        } catch (startError) {
-          controls.notify(startError);
-        }
-      }
-    } catch (createError) {
-      setError(describeError(createError));
+      await openMarket(api, result.request, { start: values.startNow });
+      useControls.getState().closeDialog();
+    } catch (caught) {
+      // Created, but not started: it is on screen, where it can be started.
+      if (useTerminal.getState().simulationId !== before) {
+        useControls.getState().closeDialog();
+        useControls.getState().notify(caught);
+      } else setError(describeError(caught));
     } finally {
       setBusy(false);
     }
@@ -141,6 +143,38 @@ export function NewSimulationDialog() {
             </Button>
           </div>
         </header>
+
+        <div className="grid shrink-0 grid-cols-2 gap-3 border-b border-line px-4 py-3">
+          <Field label="Start from">
+            <Select
+              name="preset"
+              value={base}
+              onChange={(event) => {
+                const preset = presets.find((item) => item.id === event.target.value);
+                setBase(event.target.value);
+                setValues(preset === undefined ? DEFAULT_FORM : fromRequest(preset));
+              }}
+            >
+              <option value="">The defaults</option>
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Name">
+            <TextInput
+              name="name"
+              maxLength={60}
+              placeholder="Optional"
+              value={values.name}
+              onChange={(event) =>
+                setValues((previous) => ({ ...previous, name: event.target.value }))
+              }
+            />
+          </Field>
+        </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-2 md:divide-x md:divide-line">
           <div className="min-w-0">
@@ -231,7 +265,14 @@ export function NewSimulationDialog() {
             <span>Start immediately</span>
           </label>
           <div className="flex items-center gap-2">
-            <Button tone="ghost" onClick={() => setValues(DEFAULT_FORM)} disabled={busy}>
+            <Button
+              tone="ghost"
+              onClick={() => {
+                setBase("");
+                setValues(DEFAULT_FORM);
+              }}
+              disabled={busy}
+            >
               Defaults
             </Button>
             <Button onClick={() => useControls.getState().closeDialog()} disabled={busy}>

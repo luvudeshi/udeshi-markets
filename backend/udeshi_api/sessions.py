@@ -789,12 +789,14 @@ class LiveSession:
             self.hub.publish_frame(frame.text)
 
     def _leaderboard_update(self) -> Message | None:
-        """The ``agents`` message: at most once per LEADERBOARD_SECONDS of wall time, only when
-        something in it changed, and only in markets with agents or an environment."""
+        """The ``agents`` message: at most once per LEADERBOARD_SECONDS of wall time (a finished
+        run's final standings do not wait), only when something in it changed, and only in
+        markets with agents or an environment."""
         if not self.has_market:
             return None
         now = self.clock()
-        if self._leaderboard_at is not None and now - self._leaderboard_at < LEADERBOARD_SECONDS:
+        due = self._leaderboard_at is None or now - self._leaderboard_at >= LEADERBOARD_SECONDS
+        if not due and self._simulation.state not in _FINISHED:
             return None
         self._leaderboard_at = now
         board = self.views.leaderboard_fields()

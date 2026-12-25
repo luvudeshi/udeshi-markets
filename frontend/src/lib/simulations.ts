@@ -11,9 +11,9 @@
 import { create } from "zustand";
 
 import type { Api } from "./api";
-import { takeEarlySimulations } from "./early";
+import { takeEarlyPresets, takeEarlySimulations } from "./early";
 import { usePoll, type Polled } from "./hooks";
-import type { SimulationOut } from "./types";
+import type { PresetOut, SimulationOut } from "./types";
 
 interface SimulationsStore {
   /** The latest list (undefined until the first one arrives). */
@@ -120,4 +120,17 @@ export function useSimulation(api: Api, id: string | null): Polled<SimulationOut
     null,
   );
   return { ...polled, data: held ?? polled.data };
+}
+
+let presets: Promise<PresetOut[]> | null = null;
+
+/** The ready-made markets, which only a new version of the server changes: asked for once. */
+export function loadPresets(api: Api): Promise<PresetOut[]> {
+  presets ??= (takeEarlyPresets()?.catch(() => api.presets()) ?? api.presets()).catch(
+    (error: unknown) => {
+      presets = null;
+      throw error;
+    },
+  );
+  return presets;
 }

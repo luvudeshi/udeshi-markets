@@ -99,6 +99,7 @@ class LiveRunner:
         self._wake = asyncio.Event()
         self._unwatched_since: float | None = None
         self._pace: deque[tuple[float, int]] = deque()  # (wall-clock, simulated) times.
+        self._paced_at = session.speed  # What ``_pace`` was measured at.
 
     @property
     def running(self) -> bool:
@@ -112,8 +113,9 @@ class LiveRunner:
     @property
     def effective_speed(self) -> float | None:
         """Simulated seconds per wall-clock second over the last SPEED_WINDOW_SECONDS. None
-        until there is enough of it to measure, and whenever the runner is not pacing."""
-        if len(self._pace) < 2:
+        until there is enough of it to measure (at the present speed: what was done at another
+        says nothing about it), and whenever the runner is not pacing."""
+        if len(self._pace) < 2 or self._paced_at != self._session.speed:
             return None
         (began, first), (ended, last) = self._pace[0], self._pace[-1]
         wall = ended - began
@@ -224,6 +226,9 @@ class LiveRunner:
                         warming = simulation.now < session.warmup_ns
                         last = self._clock()  # The market opens at the end of the warm-up.
                     else:
+                        if self._paced_at != session.speed:
+                            self._pace.clear()
+                            self._paced_at = session.speed
                         if not self._pace:
                             self._pace.append((previous, simulation.now))
                         elapsed = min(now - previous, MAX_ELAPSED_TICKS * self._tick)

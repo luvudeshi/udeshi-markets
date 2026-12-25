@@ -78,7 +78,8 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   const apiUrl = process.env.UDESHI_API_URL ?? "http://127.0.0.1:8000";
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    // The inline script adds an attribute to it before React runs.
+    <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         <link rel="preconnect" href={apiUrl} crossOrigin="anonymous" />
         <script dangerouslySetInnerHTML={{ __html: earlyScript(apiUrl) }} />

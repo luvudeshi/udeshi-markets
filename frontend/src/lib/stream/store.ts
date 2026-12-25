@@ -6,7 +6,7 @@ import { create } from "zustand";
 
 import type { BarOut } from "../types";
 import { candleKey } from "./candles";
-import type { ConnectionState } from "./connection";
+import { GONE, type ConnectionState } from "./connection";
 import { chartInterval } from "./intervals";
 import type { StreamMessage } from "./messages";
 import { EMPTY_STREAM, addHistory, reduceAll, type MarketState, type StreamState } from "./reducer";
@@ -21,6 +21,8 @@ export interface TerminalStore extends StreamState {
   simulationId: string | null;
   connection: ConnectionState;
   connectionDetail: string | null;
+  /** The server no longer has the simulation: what is held is the last there will be of it. */
+  gone: boolean;
   selectedSymbol: string | null;
   /** The chart interval the user picked, in seconds (null: the default). */
   chosenInterval: number | null;
@@ -34,7 +36,7 @@ export interface TerminalStore extends StreamState {
   chooseInterval(seconds: number): void;
   apply(messages: StreamMessage[]): void;
   addHistory(run: number, series: Series, bars: BarOut[]): void;
-  setConnection(state: ConnectionState, detail: string | null): void;
+  setConnection(state: ConnectionState, detail: string | null, code?: number): void;
 }
 
 type Selection = Pick<
@@ -73,6 +75,7 @@ export const useTerminal = create<TerminalStore>()((set) => ({
   simulationId: null,
   connection: "idle",
   connectionDetail: null,
+  gone: false,
   selectedSymbol: null,
   chosenInterval: null,
   charted: null,
@@ -86,6 +89,7 @@ export const useTerminal = create<TerminalStore>()((set) => ({
             simulationId: id,
             connection: "idle",
             connectionDetail: null,
+            gone: false,
             charted: null,
           },
     ),
@@ -114,10 +118,11 @@ export const useTerminal = create<TerminalStore>()((set) => ({
         next.focused === candleKey(symbol, interval);
       return { ...next, charted: current ? wanted : charted({ ...state, ...next }) };
     }),
-  setConnection: (connection, detail) =>
+  setConnection: (connection, detail, code) =>
     set((state) => ({
       connection,
       connectionDetail: detail,
+      gone: connection === "closed" && code === GONE,
       charted: charted({ ...state, connection }),
     })),
 }));

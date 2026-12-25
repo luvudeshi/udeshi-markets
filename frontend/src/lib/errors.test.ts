@@ -4,6 +4,12 @@ import { ApiError } from "./api";
 import { describeError } from "./errors";
 
 describe("describeError", () => {
+  it("says what a refusal for want of a key means", () => {
+    const described = describeError(new ApiError(403, "not_yours", "somebody else's"));
+    expect(described.title).toContain("You are watching this market");
+    expect(described.title).not.toContain("not_yours");
+  });
+
   it("lists the server's validation details by field", () => {
     const error = new ApiError(422, "validation_error", "request validation failed", [
       { location: ["body", "duration_seconds"], message: "Input should be greater than 0" },

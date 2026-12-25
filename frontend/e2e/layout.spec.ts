@@ -5,12 +5,20 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { API_URL } from "../playwright.config";
-import { createSimulation, lifecycle, openMenu, SMALL_MARKET, step, steppedMarket } from "./api";
+import {
+  createSimulation,
+  lifecycle,
+  openMenu,
+  SMALL_MARKET,
+  step,
+  steppedMarket,
+  latestMarket,
+} from "./api";
 
 const AXE = "node_modules/axe-core/axe.min.js";
 
 async function openTerminal(page: Page) {
-  await page.goto("/");
+  await page.goto(latestMarket());
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
 }
 
@@ -142,6 +150,17 @@ test.describe("on a phone", () => {
       .toBeGreaterThan(0);
   });
 
+  test("the start screen fits, with finger-sized ways in", async ({ page, request }) => {
+    await createSimulation(request, { ...SMALL_MARKET, speed: 1 });
+    await lifecycle(request, new URL(latestMarket(), API_URL).searchParams.get("sim")!, "start");
+    await page.goto("/");
+    await expect(page.getByTestId("quick-start")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("preset").first()).toBeVisible();
+    await expect(page.getByTestId("running-market").first()).toBeVisible();
+    expect(await smallTargets(page, 44)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  });
+
   test("a chip selects a market, and the menu holds the rest", async ({ page, request }) => {
     const simulation = await steppedMarket(request, 8_000);
     await openTerminal(page);
@@ -199,7 +218,7 @@ for (const width of [1024, 1280]) {
     await page.setViewportSize({ width, height: 768 });
     await steppedMarket(request, 8_000);
     await page.routeWebSocket(/\/stream/, (socket) => socket.close({ code: 1011 }));
-    await page.goto("/");
+    await page.goto(latestMarket());
     await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "reconnecting");
     await expect(page.getByTestId("sim-menu")).toBeInViewport({ ratio: 1 });
   });
@@ -240,7 +259,11 @@ test("the top bar does not move while the page loads", async ({ page, request })
     await answered;
     await route.continue();
   });
-  await page.goto("/");
+  await page.routeWebSocket(/\/stream/, async (socket) => {
+    await answered;
+    socket.connectToServer();
+  });
+  await page.goto(latestMarket());
   const places = () =>
     page.evaluate(() =>
       ["sim-step", "sim-clock", "sim-state", "sim-speed", "new-simulation", "sim-menu"].map((id) =>
@@ -480,8 +503,13 @@ test("a finished run says so, with its result", async ({ page, request }) => {
   await lifecycle(request, simulation.id, "pause");
   await step(request, simulation.id, 20_000);
   await openTerminal(page);
+  const card = page.getByTestId("ended");
+  await expect(card).toContainText("The market has closed");
+  await expect(card).toContainText("Best trader:");
+  await page.keyboard.press("Escape"); // Put away, the panels are there to be read.
+  await expect(card).toBeHidden();
   const banner = page.getByTestId("session-banner");
-  await expect(banner).toContainText("Session closed at 00:00:30");
+  await expect(banner).toContainText("Closed at 00:00:30");
   await expect(banner).toContainText("trades");
   await expect(banner).toContainText("Best:");
   await expect(page.getByTestId("sim-reset")).toBeVisible(); // The bar's main action now.
@@ -495,11 +523,11 @@ test("a viewer the server refuses is told why, and can try again", async ({ page
     if (full) void socket.close({ code: 4429, reason });
     else socket.connectToServer();
   });
-  await page.goto("/");
+  await page.goto(latestMarket());
   const banner = page.getByTestId("closed-banner");
   await expect(banner).toContainText(reason);
   full = false;
-  await banner.getByRole("button", { name: "Reload" }).click();
+  await banner.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
   await expect(banner).toBeHidden();
 });
@@ -512,7 +540,7 @@ test("a simulation deleted by somebody else says so, and cannot be controlled", 
   await openTerminal(page);
   await expect(page.getByTestId("sim-resume")).toBeEnabled();
   await request.delete(`${API_URL}/api/simulations/${simulation.id}`);
-  await expect(page.getByTestId("closed-banner")).toContainText("deleted");
+  await expect(page.getByTestId("gone")).toContainText("This market is gone");
   await expect(page.getByTestId("sim-resume")).toHaveCount(0);
   await expect(page.getByTestId("sim-start")).toBeDisabled();
 });
@@ -571,6 +599,10 @@ test("the pages pass axe's WCAG A and AA rules", async ({ page, request }) => {
   expect(await violations(page)).toEqual([]);
   await page.goto("/experiments");
   await expect(page.getByTestId("experiment-form")).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await page.goto("/");
+  await expect(page.getByTestId("preset").first()).toBeVisible();
+  await page.waitForTimeout(1_000); // The drawing grows in.
   expect(await violations(page)).toEqual([]);
 });
 

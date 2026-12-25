@@ -376,6 +376,11 @@ def test_leaderboard_is_paced_and_sent_only_when_it_changed(client: TestClient) 
     now[0] = 103.0
     portal.call(session.publish_changes)
     assert _drain_kinds(client, session, subscriber) == ["agents"]
+    # The end of a run has no next tick to send its final standings with.
+    order(client, "ACME", side="buy", price=98.0, quantity=1)
+    _drain_kinds(client, session, subscriber)
+    assert client.post(f"/api/simulations/{session.id}/stop").status_code == 200
+    assert "agents" in _drain_kinds(client, session, subscriber)
 
 
 def test_plain_sessions_never_send_a_leaderboard(client: TestClient) -> None:

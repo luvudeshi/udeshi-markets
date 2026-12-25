@@ -3,18 +3,17 @@
  * - panels that fetch over REST must follow what happens while the clock is stopped (a step,
  *   a manual trade);
  * - a late answer must never replace a newer one;
- * - a failed request is retried and reported, never silently shown as a dash;
- * - the connection status recovers when the API comes back.
+ * - a failed request is retried and reported, never silently shown as a dash.
  */
 import { expect, test, type Page } from "@playwright/test";
 
 import { fmtCompact, fmtPercent } from "../src/lib/format";
 import type { BarOut, NewsOut, OpenOrderOut, OrderBookOut, SimulationOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
-import { getJson, openMenu, SMALL_MARKET, step, steppedMarket } from "./api";
+import { getJson, openMenu, SMALL_MARKET, step, steppedMarket, latestMarket } from "./api";
 
 async function openTerminal(page: Page) {
-  await page.goto("/");
+  await page.goto(latestMarket());
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
 }
 
@@ -217,32 +216,6 @@ test("failed requests are reported, not shown as dashes", async ({ page, request
   expect(reported.length).toBeGreaterThanOrEqual(1);
   expect(appErrors.length).toBeGreaterThanOrEqual(2);
   await expect(page.getByText(`Could not refresh the list: ${MESSAGE}`)).toBeVisible();
-});
-
-test("the connection status recovers when the API comes back", async ({ page, request }) => {
-  // An empty exchange (this test backend only holds this spec's simulations).
-  for (const simulation of await getJson<SimulationOut[]>(request, "/api/simulations")) {
-    const response = await request.delete(`${API_URL}/api/simulations/${simulation.id}`);
-    expect(response.status()).toBe(204);
-  }
-  // The API is down when the page loads, then up again.
-  let down = true;
-  await page.route(
-    (url) => url.pathname === "/api/simulations",
-    async (route) => {
-      if (down) await route.abort("connectionrefused");
-      else await route.continue();
-    },
-  );
-  await page.goto("/");
-  await expect(page.getByTestId("no-simulation")).toContainText("Cannot reach the API");
-  await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "closed");
-  down = false;
-  // NoSimulation polls every 3 s; its next answer is a real, empty list.
-  await expect(page.getByTestId("no-simulation")).toContainText("The exchange is idle");
-  await page.waitForTimeout(4_000);
-  const status = page.getByTestId("connection");
-  await expect(status).not.toHaveAttribute("data-state", "closed");
 });
 
 test("news shows the backend's percent change of the fundamental, not the log impact", async ({

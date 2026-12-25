@@ -2,6 +2,7 @@
  * A typed client for the REST API (docs/api.md). It only moves data: every number it returns
  * was computed by the backend.
  */
+import { controlKey, keepOwned } from "./ownership";
 import type { StreamFocus } from "./stream/connection";
 import type {
   AgentDetailOut,
@@ -14,6 +15,7 @@ import type {
   ExperimentIn,
   ExperimentOut,
   Health,
+  InputsOut,
   MarketDetailOut,
   MarketOut,
   NewsOut,
@@ -21,8 +23,10 @@ import type {
   OrderBookOut,
   OrderIn,
   OrderOut,
+  PresetOut,
   RunOut,
   SimulationCreate,
+  SimulationCreatedOut,
   SimulationOut,
   TradeOut,
 } from "./types";
@@ -85,6 +89,7 @@ export interface Api {
   health(): Promise<Health>;
 
   listSimulations(): Promise<SimulationOut[]>;
+  /** Creates a market and remembers it as this visitor's, with its control key. */
   createSimulation(body: SimulationCreate): Promise<SimulationOut>;
   getSimulation(id: string): Promise<SimulationOut>;
   deleteSimulation(id: string): Promise<void>;
@@ -92,6 +97,9 @@ export interface Api {
   setSpeed(id: string, speed: number): Promise<SimulationOut>;
   step(id: string, events: number): Promise<SimulationOut>;
   analytics(id: string): Promise<AnalyticsOut>;
+  /** Everything that made the run: its full configuration, and what was done to it. */
+  inputs(id: string): Promise<InputsOut>;
+  presets(): Promise<PresetOut[]>;
 
   markets(simulationId: string): Promise<MarketOut[]>;
   market(simulationId: string, symbol: string): Promise<MarketDetailOut>;
@@ -127,14 +135,27 @@ export interface Api {
   streamUrl(simulationId: string, focus: StreamFocus): string;
 }
 
+/** The market a request is about: in its path, or its `simulation_id`. */
+function subjectOf(path: string, query?: Query): string | null {
+  const inPath = /^\/api\/simulations\/([^/]+)/.exec(path)?.[1];
+  const inQuery = query?.simulation_id;
+  return inPath ?? (inQuery === undefined || inQuery === null ? null : String(inQuery));
+}
+
 export function createApi(baseUrl: string): Api {
   const root = baseUrl.replace(/\/+$/, "");
   const url = (path: string, query?: Query) => `${root}${path}${queryString(query)}`;
 
   async function request<T>(method: string, path: string, query?: Query, body?: unknown) {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["content-type"] = "application/json";
+    // Whatever changes a market carries its key, if the visitor has it.
+    const subject = method === "GET" ? null : subjectOf(path, query);
+    const key = subject === null ? undefined : controlKey(subject);
+    if (key !== undefined) headers["x-control-key"] = key;
     const response = await fetch(url(path, query), {
       method,
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
     });
@@ -160,13 +181,22 @@ export function createApi(baseUrl: string): Api {
     health: () => get("/api/health"),
 
     listSimulations: () => get("/api/simulations"),
-    createSimulation: (body) => post("/api/simulations", body),
+    createSimulation: async (body) => {
+      const { control_key, ...simulation } = await post<SimulationCreatedOut>(
+        "/api/simulations",
+        body,
+      );
+      keepOwned({ id: simulation.id, key: control_key, request: body });
+      return simulation;
+    },
     getSimulation: (id) => get(`/api/simulations/${id}`),
     deleteSimulation: (id) => del(`/api/simulations/${id}`),
     lifecycle: (id, action) => post(`/api/simulations/${id}/${action}`),
     setSpeed: (id, speed) => post(`/api/simulations/${id}/speed`, { speed }),
     step: (id, events) => post(`/api/simulations/${id}/step`, { events }),
     analytics: (id) => get(`/api/simulations/${id}/analytics`),
+    inputs: (id) => get(`/api/simulations/${id}/inputs`),
+    presets: () => get("/api/presets"),
 
     markets: (simulationId) => get("/api/markets", sim(simulationId)),
     market: (simulationId, symbol) => get(symbolPath(symbol), sim(simulationId)),
