@@ -318,34 +318,71 @@ AMD EPYC 7763 64-Core Processor (2 logical CPUs), Linux 7.0.0-1017-azure x86_64,
 Most of the system's time is not in the engine but in the Python simulation around it:
 * the discrete-event kernel;
 * the agents;
-* exact `Fraction` portfolio accounting;
+* exact portfolio accounting;
 * the run digest;
 * the analytics.
 
 [`bench/simulation_bench.py`](../bench/simulation_bench.py) measures it on the default market
 (26 agents, five instruments, seeds fixed, median of 3 runs). It reports the kernel's
 throughput, and what the live API pays per request as a run grows. Results:
-[`python-final.json`](../bench/results/python-final.json), and before and after the change
-below, [`python-before.json`](../bench/results/python-before.json) and
-[`python-after.json`](../bench/results/python-after.json).
+* the kernel before and after the work described here:
+  [`python-kernel-before.json`](../bench/results/python-kernel-before.json) and
+  [`python-kernel-after.json`](../bench/results/python-kernel-after.json);
+* the live analytics before and after an earlier change:
+  [`python-before.json`](../bench/results/python-before.json) and
+  [`python-after.json`](../bench/results/python-after.json);
+* the final C++ engine under the earlier kernel:
+  [`python-final.json`](../bench/results/python-final.json).
 
 ```bash
 uv run python bench/simulation_bench.py --json results.json
 ```
 
-**Kernel** (Apple M4, CPython 3.12.15, the final engine;
-[`python-final.json`](../bench/results/python-final.json)):
+**Kernel**, before → after (Apple M4, CPython 3.12.15). The two versions took turns, seven runs of
+the benchmark each, and every figure is the median. Other work was running on the machine, so
+compare the two with each other rather than with the other tables on this page:
 
 <!-- bench:python-kernel:start -->
 | | Events/s | Orders/s | Trades/s | Simulated seconds per second |
 | --- | ---: | ---: | ---: | ---: |
-| Headless | 86,835 | 32,897 | 11,248 | 1,397 |
-| With the analytics observer | 71,071 | 26,925 | 9,206 | 1,144 |
+| Headless | 69,157 → 155,024 | 26,200 → 58,730 | 8,958 → 20,081 | 1,113 → 2,495 |
+| With the analytics observer | 55,552 → 126,329 | 21,046 → 47,859 | 7,196 → 16,364 | 894 → 2,033 |
 <!-- bench:python-kernel:end -->
 
-Each order costs about 30 µs of Python, against about 40 ns in the engine. At this level the
-engine work above is invisible: headless kernel throughput with the final engine is within 2%
-of that with the old one (85,583 events/s in
+Instructions retired do not depend on what else the machine is doing. For 20 simulated minutes,
+in billions (`/usr/bin/time -l`, least of 3 runs, start-up subtracted; recorded in the same files):
+
+| | Before | After |
+| --- | ---: | ---: |
+| Headless | 12.31 | 5.00 |
+| With the analytics observer | 15.33 | 7.02 |
+| A live session publishing every simulated second to one client | 20.85 | 10.31 |
+
+The profile was flat, so the gain is a sum of many causes. The largest:
+* **Portfolios** count money in integers of a common unit. Building `Fraction` objects for every
+  fill was the largest single cost. Only an average cost still needs a fraction.
+* **Enums** cross from C++ as cached objects. pybind11's own conversion calls the Python enum type
+  for every value read, and an order has about ten.
+* **Random numbers** and the platform-independent logarithm run in C++, which took a normal draw
+  from microseconds to about 0.1 µs. The build forbids fused multiply-adds, so the results are the
+  same bits; the tests hold them to the Python original.
+* **Decisions read marks as floats**, market makers read only the trades they have not seen, and
+  the records made for every order are named tuples, which stay immutable but build faster than
+  frozen dataclasses.
+* **Streamed messages** are plain dicts. They used to be validated into a model and dumped again.
+
+Results did not change. Over 216 runs (4.8 million events and 531,223 trades: 11 markets that
+between them have every strategy, order latency, news, shocks, uneven tick sizes, invalid orders,
+self-trades and manual orders), these are identical to those of the commit before:
+* the digests, bars, tapes and every portfolio;
+* every agent's state and every analytics figure;
+* every streamed message, byte for byte.
+
+[`test_golden_runs.py`](../python/tests/test_golden_runs.py) pins four such runs in the test suite.
+
+An order still costs far more Python than matching does, which is why the engine work above is
+invisible at this level: with the earlier kernel, headless throughput with the final engine
+(86,835 events/s) is within 2% of that with the old one (85,583 events/s in
 [`python-before.json`](../bench/results/python-before.json)).
 
 **Live analytics.** Profiling showed that every request recomputed the analytics over the

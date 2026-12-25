@@ -2,7 +2,8 @@ add_library(udeshi_engine
   src/types.cpp
   src/order_book.cpp
   src/matching_engine.cpp
-  src/exchange.cpp)
+  src/exchange.cpp
+  src/random.cpp)
 add_library(udeshi::engine ALIAS udeshi_engine)
 
 target_include_directories(udeshi_engine PUBLIC

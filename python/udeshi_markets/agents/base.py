@@ -17,7 +17,7 @@ import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from udeshi_markets._engine import OrderStatus, OrderType, SelfTradePrevention, Side, TimeInForce
 from udeshi_markets.simulation import (
@@ -37,8 +37,7 @@ ACT = "act"  # Tag of an agent's regular, self-rescheduling wakeup.
 NO_SELF_TRADES = SelfTradePrevention.CANCEL_RESTING
 
 
-@dataclass(frozen=True, slots=True)
-class OpenOrder:
+class OpenOrder(NamedTuple):
     order_id: int
     instrument: int
     side: Side
@@ -159,14 +158,17 @@ class TradingAgent(Participant):
 
     def busy(self, instrument: int) -> bool:
         """Whether orders or cancels for ``instrument`` are still on their way."""
-        return any(intent.instrument == instrument for intent in self.in_flight) or any(
-            self.open_orders[order_id].instrument == instrument
-            for order_id in self._cancelling
-            if order_id in self.open_orders
-        )
+        for intent in self.in_flight:
+            if intent.instrument == instrument:
+                return True
+        for order_id in self._cancelling:
+            order = self.open_orders.get(order_id)
+            if order is not None and order.instrument == instrument:
+                return True
+        return False
 
     def cancel_all(self, ctx: SimulationContext, instrument: int | None = None) -> None:
-        for order in list(self.open_orders.values()):
+        for order in self.open_orders.values():
             if instrument is None or order.instrument == instrument:
                 self.cancel(ctx, order)
 
@@ -175,15 +177,13 @@ class TradingAgent(Participant):
         ``max_position``, even if every order that might still fill does: resting orders
         (including those being cancelled) and orders not yet at the exchange."""
         position = ctx.portfolio.position(instrument)
-        pending = sum(
-            order.remaining
-            for order in self.open_orders.values()
-            if order.instrument == instrument and order.side is side
-        ) + sum(
-            intent.quantity
-            for intent in self.in_flight
-            if intent.instrument == instrument and intent.side is side
-        )
+        pending = 0
+        for order in self.open_orders.values():
+            if order.side is side and order.instrument == instrument:
+                pending += order.remaining
+        for intent in self.in_flight:
+            if intent.side is side and intent.instrument == instrument:
+                pending += intent.quantity
         if side is Side.BUY:
             return max(0, self.max_position - position - pending)
         return max(0, self.max_position + position - pending)

@@ -1,0 +1,78 @@
+{
+  "machine": {
+    "cpu": "Apple M4",
+    "platform": "macOS-15.6-arm64-arm-64bit",
+    "python": "CPython 3.12.15"
+  },
+  "quick": false,
+  "runs": 3,
+  "repeats": 7,
+  "kernel": [
+    {
+      "simulated_minutes": 10,
+      "observed": false,
+      "events": 37287,
+      "orders": 14126,
+      "trades": 4830,
+      "wall_seconds": 0.5391672920086421,
+      "events_per_second": 69156.64312849738,
+      "orders_per_second": 26199.66049382235,
+      "trades_per_second": 8958.258543477414,
+      "simulated_seconds_per_second": 1112.827148258064,
+      "digest": "930e282b6c74f6a2a29b9e3b7c73794d"
+    },
+    {
+      "simulated_minutes": 10,
+      "observed": true,
+      "events": 37287,
+      "orders": 14126,
+      "trades": 4830,
+      "wall_seconds": 0.6712029590271413,
+      "events_per_second": 55552.496452108506,
+      "orders_per_second": 21045.795180156216,
+      "trades_per_second": 7196.035021956287,
+      "simulated_seconds_per_second": 893.9173940318369,
+      "digest": "930e282b6c74f6a2a29b9e3b7c73794d"
+    }
+  ],
+  "live": [
+    {
+      "simulated_minutes": 10,
+      "samples": 0,
+      "trades": 0,
+      "participants": 28,
+      "analyze_ms": 0.9863340528681874,
+      "analytics_endpoint_ms": 0.8421670063398778,
+      "sharpe_all_participants_ms": 0.023250002413988113,
+      "leaderboard_ms": 1.0553750325925648,
+      "tick_ms": 0.27220798074267805
+    },
+    {
+      "simulated_minutes": 30,
+      "samples": 0,
+      "trades": 0,
+      "participants": 28,
+      "analyze_ms": 0.7265830063261092,
+      "analytics_endpoint_ms": 0.7175840437412262,
+      "sharpe_all_participants_ms": 0.024625041987746954,
+      "leaderboard_ms": 0.8091659983620048,
+      "tick_ms": 0.10572950122877955
+    },
+    {
+      "simulated_minutes": 120,
+      "samples": 0,
+      "trades": 0,
+      "participants": 28,
+      "analyze_ms": 0.7225840236060321,
+      "analytics_endpoint_ms": 0.7307499763555825,
+      "sharpe_all_participants_ms": 0.026875000912696123,
+      "leaderboard_ms": 0.9126670192927122,
+      "tick_ms": 0.2925414883065969
+    }
+  ],
+  "giga_instructions_20_simulated_minutes": {
+    "headless": 12.31,
+    "observed": 15.33,
+    "live_session": 20.85
+  }
+}

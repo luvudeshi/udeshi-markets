@@ -18,8 +18,11 @@ Message = dict[str, Any]
 SnapshotFactory = Callable[[frozenset[str] | None], Message]
 
 
+_encoder = json.JSONEncoder(separators=(",", ":"))  # json.dumps would build one per message.
+
+
 def encode(message: Message) -> str:
-    return json.dumps(message, separators=(",", ":"))
+    return _encoder.encode(message)
 
 
 @dataclass(eq=False)

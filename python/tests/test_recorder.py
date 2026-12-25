@@ -137,6 +137,21 @@ def test_tape_is_public_and_optionally_bounded() -> None:
     assert recorder.trades_recorded(0) == 3
 
 
+def test_trades_after_an_id_and_the_last_price() -> None:
+    recorder = MarketRecorder([100], bar_width_ns=10)
+    assert recorder.last_price(0) == 100  # The reference price before any trade.
+    for trade in _trades((1, 101, 1), (2, 102, 1), (3, 99, 1), (25, 103, 1)):
+        recorder.record(trade)
+    tape = recorder.trades(0)
+    assert recorder.trades_after(0, 0, 10) == tape
+    assert recorder.trades_after(0, tape[1].trade_id, 10) == tape[2:]
+    assert recorder.trades_after(0, tape[0].trade_id, 2) == tape[2:]  # The most recent ones.
+    assert recorder.trades_after(0, tape[-1].trade_id, 10) == []
+    assert recorder.last_price(0) == 103
+    recorder.finalize(100)
+    assert recorder.last_price(0) == 103
+
+
 def test_recent_trades_slice_from_the_end() -> None:
     recorder = MarketRecorder([100], bar_width_ns=10)
     for trade in _trades(*((t, 100 + t, 1) for t in range(1, 8))):

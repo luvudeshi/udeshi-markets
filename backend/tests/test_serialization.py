@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
+from pydantic import BaseModel
+
+from udeshi_api.schemas import AgentOut, BarOut, MarketOut, OrderBookOut, TradeOut
 from udeshi_api.serialization import PriceFormat, aggregate_bars, bar_out
-from udeshi_markets.simulation import Bar
+from udeshi_api.sessions import LiveSession
+from udeshi_api.settings import Settings
+from udeshi_markets.agents import PopulationConfig, default_environment
+from udeshi_markets.simulation import MINUTE, SECOND, Bar, SimulationConfig
 
 
 def test_merged_bars_take_extremes_and_totals_from_every_member() -> None:
@@ -28,3 +37,58 @@ def test_merged_bars_take_extremes_and_totals_from_every_member() -> None:
         "trade_count": 5,
         "vwap": 2.917,  # 35 / 6 ticks x 0.5, to one place plus two.
     }
+
+
+def test_streamed_views_are_exactly_their_models_dumps() -> None:
+    """The stream sends plain dicts, the REST endpoints validate the same dicts into models: a
+    field that is missing, extra, out of order or of another type would tell the two apart."""
+    config = SimulationConfig(duration_ns=3 * MINUTE, seed=4)
+    session = LiveSession(
+        "parity",
+        config,
+        1.0,
+        Settings(),
+        population=PopulationConfig(),
+        environment=default_environment(config),
+    )
+    subscriber = session.hub.subscribe(None)
+    session.simulation.start()
+    messages: list[dict[str, Any]] = []
+    while session.simulation.now < 2 * MINUTE:
+        session.runner._advance(session.simulation, session.simulation.now + 5 * SECOND)
+        session.publish_changes()
+        while not subscriber.queue.empty():
+            messages.append(json.loads(subscriber.queue.get_nowait()))
+    messages.append(session.snapshot_message(None))
+
+    checked: set[str] = set()
+
+    def check(model: type[BaseModel], payload: dict[str, Any]) -> None:
+        checked.add(model.__name__)
+        # As JSON text, which also tells 1 from 1.0 and one order of fields from another.
+        assert json.dumps(payload) == json.dumps(model.model_validate(payload).model_dump())
+
+    def body(message: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in message.items() if key != "type"}
+
+    for message in messages:
+        if message["type"] == "book":
+            check(OrderBookOut, body(message))
+        elif message["type"] == "market":
+            check(MarketOut, body(message))
+        for trade in message.get("trades", ()):
+            check(TradeOut, trade)
+        for bar in message.get("bars", ()):
+            check(BarOut, bar)
+        for agent in message.get("agents", ()):
+            check(AgentOut, agent)
+        for market in message.get("markets", ()):  # The snapshot's.
+            check(OrderBookOut, market["book"])
+            check(MarketOut, market["market"])
+            for trade in market["trades"]:
+                check(TradeOut, trade)
+            for bar in market["bars"]:
+                check(BarOut, bar)
+    assert checked == {"OrderBookOut", "MarketOut", "TradeOut", "BarOut", "AgentOut"}
+    rest = [agent.model_dump() for agent in session.agents()]
+    assert rest == session.views.leaderboard_fields()

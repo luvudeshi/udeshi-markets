@@ -18,11 +18,12 @@ import hashlib
 import math
 import struct
 from collections import deque
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 from types import MappingProxyType
+from typing import NamedTuple, ParamSpec
 
 from udeshi_markets._engine import (
     BookSnapshot,
@@ -30,9 +31,11 @@ from udeshi_markets._engine import (
     Exchange,
     MarketStatistics,
     Order,
-    OrderRequest,
+    OrderStatus,
+    RestingCancel,
     Side,
     SubmitResult,
+    Trade,
 )
 from udeshi_markets.simulation.config import SimulationConfig
 from udeshi_markets.simulation.environment import MarketEnvironment
@@ -60,6 +63,8 @@ from udeshi_markets.simulation.participant import (
 from udeshi_markets.simulation.portfolio import Portfolio, PortfolioView, exact_tick
 from udeshi_markets.simulation.recorder import Bar, MarketRecorder, PublicTrade
 from udeshi_markets.simulation.rng import DeterministicRng, deterministic_exp
+
+P = ParamSpec("P")
 
 
 class SimulationState(enum.Enum):
@@ -94,8 +99,7 @@ class ChangeSet:
     news: tuple[News, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class OrderEvent:
+class OrderEvent(NamedTuple):
     """What an observer learns about one processed order: who sent it, what happened, and the
     best bid and ask just before it reached the exchange (the prevailing quote its trades are
     measured against)."""
@@ -106,6 +110,7 @@ class OrderEvent:
     result: SubmitResult
     bid_before: int | None
     ask_before: int | None
+    trades: Sequence[Trade]  # result.trades, converted from the engine once for all observers.
 
 
 class SimulationObserver:
@@ -135,6 +140,14 @@ class SimulationSummary:
 
 # Digest record kinds.
 _ORDER, _CANCEL, _WAKEUP, _END, _NEWS = 1, 2, 3, 4, 5
+# Their encodings: little-endian, starting with the kind and the simulated time.
+_pack_order = struct.Struct("<Bq18q").pack
+_pack_trade = struct.Struct("<6q").pack
+_pack_resting_cancel = struct.Struct("<3q").pack
+# The order id is the engine's unsigned 64-bit type, so it is packed unsigned. For ids below
+# 2**63 the bytes equal the signed encoding, so recorded digests are unchanged.
+_pack_cancel = struct.Struct("<BqqqQqq").pack
+_pack_wakeup = struct.Struct("<BqqI").pack
 # Cancel outcomes as digested. "Not the owner" is recorded but never reported: the participant
 # is told NOT_FOUND, so cancels cannot be used to discover other participants' orders.
 _CANCELLED, _NOT_FOUND, _NOT_OWNER, _UNKNOWN_INSTRUMENT = 0, 1, 2, 3
@@ -176,7 +189,7 @@ class SimulationContext:
 
     @property
     def now(self) -> int:
-        return self._simulation.now
+        return self._simulation._now
 
     @property
     def end_time(self) -> int:
@@ -218,6 +231,10 @@ class SimulationContext:
         quoted, else the last trade, else the reference price."""
         return self._simulation.mark(instrument)
 
+    def mark_float(self, instrument: int) -> float:
+        """``float(mark(instrument))``, for decisions made in floating point."""
+        return self._simulation.mark_float(instrument)
+
     def recent_news(self, limit: int = 20) -> list[News]:
         """The most recently published news items, oldest first."""
         return self._simulation.recent_news(limit)
@@ -240,10 +257,10 @@ class SimulationContext:
 
     # ---- Public market data --------------------------------------------------------------------
     def best_bid(self, instrument: int) -> int | None:
-        return self._simulation.exchange.best_bid(instrument)
+        return self._simulation._exchange.best_bid(instrument)
 
     def best_ask(self, instrument: int) -> int | None:
-        return self._simulation.exchange.best_ask(instrument)
+        return self._simulation._exchange.best_ask(instrument)
 
     def midprice(self, instrument: int) -> float | None:
         return self._simulation.exchange.midprice(instrument)
@@ -259,6 +276,10 @@ class SimulationContext:
 
     def recent_trades(self, instrument: int, limit: int = 50) -> list[PublicTrade]:
         return self._simulation.recorder.trades(instrument, limit)
+
+    def trades_after(self, instrument: int, trade_id: int, limit: int = 50) -> list[PublicTrade]:
+        """The tape's trades since ``trade_id``, oldest first (up to ``limit`` most recent)."""
+        return self._simulation.recorder.trades_after(instrument, trade_id, limit)
 
     def own_order(self, instrument: int, order_id: int) -> Order | None:
         """A snapshot of one of this participant's resting orders (None for anyone else's)."""
@@ -423,7 +444,7 @@ class Simulation:
             # The environment starts first, so fundamental values exist before anyone asks.
             order = sorted(self._participants, key=lambda pid: (pid != _environment_id(self), pid))
             for pid in order:
-                self._callback(_bind_start(self._participants[pid], self._contexts[pid]))
+                self._callback(self._participants[pid].on_start, self._contexts[pid])
 
     def pause(self) -> None:
         self._require_outside_callbacks("pause")
@@ -462,15 +483,15 @@ class Simulation:
             raise ValueError("max_events must be at least 1")
         self._require_outside_callbacks("step")
         self._require(_ACTIVE, "step")
-        end = self._config.duration_ns
+        last = self._config.duration_ns - 1  # The run covers [0, end).
         processed = 0
         with self._failing_on_error():
             while processed < max_events:
-                next_time = self._queue.peek_time()
-                if next_time is None or next_time >= end:  # The run covers [0, end).
+                scheduled = self._queue.pop_until(last)
+                if scheduled is None:
                     self._complete()
                     break
-                self._dispatch(self._queue.pop())
+                self._dispatch(scheduled)
                 processed += 1
             self._after_progress()
         return processed
@@ -487,17 +508,18 @@ class Simulation:
             raise ValueError("max_events must be at least 1")
         end = self._config.duration_ns
         target = min(time_ns, end)
+        last = min(target, end - 1)  # The run covers [0, end): nothing happens at the end time.
+        queue, dispatch = self._queue, self._dispatch
         processed = 0
         with self._failing_on_error():
             while max_events is None or processed < max_events:
-                next_time = self._queue.peek_time()
-                # The run covers [0, end): an event at exactly the end time is never processed.
-                if next_time is None or next_time > target or next_time >= end:
+                scheduled = queue.pop_until(last)
+                if scheduled is None:
                     self._now = target
                     if target == end:
                         self._complete()
                     break
-                self._dispatch(self._queue.pop())
+                dispatch(scheduled)
                 processed += 1
             self._after_progress()
         return processed
@@ -513,7 +535,7 @@ class Simulation:
     # ---- Scheduling (participants and the API) -------------------------------------------------
     def schedule_order(self, participant_id: int, intent: OrderIntent) -> None:
         self._require_participant(participant_id)
-        self._require(_ACTIVE, "schedule an order")
+        self._require_active("schedule an order")
         if not isinstance(intent, OrderIntent):
             raise TypeError(f"expected an OrderIntent, not {type(intent).__name__}")
         self._queue.push(
@@ -522,7 +544,7 @@ class Simulation:
 
     def schedule_cancel(self, participant_id: int, instrument: int, order_id: int) -> None:
         self._require_participant(participant_id)
-        self._require(_ACTIVE, "schedule a cancel")
+        self._require_active("schedule a cancel")
         _check_cancel_target(instrument, order_id)
         self._queue.push(
             self._now + self._config.order_latency_ns,
@@ -532,13 +554,14 @@ class Simulation:
     def schedule_wakeup(self, participant_id: int, delay_ns: int, tag: str = "") -> None:
         # Checked here, in the participant's own call, so a bad value cannot fail later in the
         # middle of dispatch (a float delay would make the clock a float).
-        require_int("wakeup delay", delay_ns, 0, INT64_MAX)
+        if type(delay_ns) is not int or not 0 <= delay_ns <= INT64_MAX:
+            require_int("wakeup delay", delay_ns, 0, INT64_MAX)
         if not isinstance(tag, str):
             raise TypeError(f"wakeup tag must be a str, not {type(tag).__name__}")
-        tag.encode()  # Raises UnicodeEncodeError now rather than at dispatch.
+        encoded = tag.encode()  # Raises UnicodeEncodeError now rather than at dispatch.
         self._require_participant(participant_id)
-        self._require(_ACTIVE, "schedule a wakeup")
-        self._queue.push(self._now + delay_ns, Wakeup(participant_id, tag))
+        self._require_active("schedule a wakeup")
+        self._queue.push(self._now + delay_ns, Wakeup(participant_id, tag, encoded))
 
     def submit_now(self, participant_id: int, intent: OrderIntent) -> OrderReport:
         """Processes an order immediately at the current simulated time (manual trading). Not
@@ -601,7 +624,7 @@ class Simulation:
 
     def portfolio(self, participant_id: int) -> PortfolioView:
         """A participant's portfolio, for observers such as the API (read-only)."""
-        return PortfolioView(self._portfolios[participant_id])
+        return self._contexts[participant_id].portfolio
 
     def mark(self, instrument: int) -> Fraction:
         """Mark price in ticks: the midprice if both sides are quoted, else the last trade,
@@ -610,10 +633,15 @@ class Simulation:
         ask = self._exchange.best_ask(instrument)
         if bid is not None and ask is not None:
             return Fraction(bid + ask, 2)
-        last = self._exchange.statistics(instrument).last_price
-        if last is not None:
-            return Fraction(last)
-        return Fraction(self._config.instruments[instrument].reference_price_ticks)
+        return Fraction(self._recorder.last_price(instrument))
+
+    def mark_float(self, instrument: int) -> float:
+        """``float(mark(instrument))`` without building the fraction."""
+        bid = self._exchange.best_bid(instrument)
+        ask = self._exchange.best_ask(instrument)
+        if bid is not None and ask is not None:
+            return (bid + ask) / 2
+        return float(self._recorder.last_price(instrument))
 
     def marks(self) -> list[Fraction]:
         return [self.mark(i) for i in range(self._exchange.instrument_count)]
@@ -666,51 +694,38 @@ class Simulation:
 
     # ---- Event processing ----------------------------------------------------------------------
     def _dispatch(self, scheduled: ScheduledEvent) -> None:
-        self._now = scheduled.time
+        self._now, _, event = scheduled
         self._events_processed += 1
-        event = scheduled.event
-        if isinstance(event, OrderArrival):
+        if isinstance(event, Wakeup):
+            pid, raw = event.participant_id, event.encoded_tag
+            # Length-prefixed, so a tag can never be read as the start of another record.
+            self._digest.update(_pack_wakeup(_WAKEUP, self._now, pid, len(raw)) + raw)
+            self._callback(self._participants[pid].on_wakeup, self._contexts[pid], event.tag)
+        elif isinstance(event, OrderArrival):
             self._execute_order(event.participant_id, event.intent)
         elif isinstance(event, CancelArrival):
             self._execute_cancel(event.participant_id, event.instrument, event.order_id)
-        elif isinstance(event, NewsArrival):
-            self._deliver_news(event.news)
         else:
-            participant = self._participants[event.participant_id]
-            ctx = self._contexts[event.participant_id]
-            tag = event.tag
-            raw = tag.encode()
-            # Length-prefixed, so a tag can never be read as the start of another record.
-            self._digest.update(
-                struct.pack("<BqqI", _WAKEUP, self._now, event.participant_id, len(raw)) + raw
-            )
-            self._callback(lambda: participant.on_wakeup(ctx, tag))
+            self._deliver_news(event.news)
 
     def _execute_order(self, participant_id: int, intent: OrderIntent) -> OrderReport:
-        request = OrderRequest(
-            instrument=intent.instrument,
-            side=intent.side,
-            quantity=intent.quantity,
-            type=intent.order_type,
-            price=intent.price,
-            time_in_force=intent.time_in_force,
-            owner=participant_id,
-            self_trade_prevention=intent.self_trade_prevention,
-            timestamp=self._now,
-        )
         bid_before = ask_before = None
         if self._observers and intent.instrument < self._exchange.instrument_count:
             # (An unknown instrument has no quote; the exchange rejects the order.)
             bid_before = self._exchange.best_bid(intent.instrument)
             ask_before = self._exchange.best_ask(intent.instrument)
-        result = self._exchange.submit(request)
-        self._orders_submitted += 1
-        if not result.accepted:
-            self._orders_rejected += 1
-        else:
-            self._dirty.add(intent.instrument)
-        self._digest_order(participant_id, intent, result)
-
+        result = self._exchange.submit_order(
+            intent.instrument,
+            intent.side,
+            intent.quantity,
+            intent.order_type,
+            intent.price,
+            intent.time_in_force,
+            participant_id,
+            intent.self_trade_prevention,
+            self._now,
+        )
+        # Reading a field of an engine object converts it, so each is read once.
         report = OrderReport(
             time=self._now,
             intent=intent,
@@ -722,73 +737,89 @@ class Simulation:
             resting_quantity=result.resting_quantity,
             cancelled_quantity=result.cancelled_quantity,
         )
+        trades, resting_cancels = result.trades, result.resting_cancels
+        self._orders_submitted += 1
+        if report.status is OrderStatus.REJECTED:
+            self._orders_rejected += 1
+        else:
+            self._dirty.add(intent.instrument)
+        self._digest_order(participant_id, report, result.sequence, trades, resting_cancels)
+
         try:
-            self._notify_executions(result, intent)
+            if trades or resting_cancels:
+                self._notify_executions(trades, resting_cancels, intent)
         finally:
             # Also when a participant's callback raised and the run is about to fail: the
             # trades are on the tape already, and observers must account for every one.
             if self._observers:
                 event = OrderEvent(
-                    self._now, participant_id, intent, result, bid_before, ask_before
+                    self._now, participant_id, intent, result, bid_before, ask_before, trades
                 )
                 for observer in self._observers:
                     observer.on_order(event)
         owner = self._participants.get(participant_id)
         if owner is not None:
-            ctx = self._contexts[participant_id]
-            self._callback(lambda: owner.on_order_report(ctx, report))
+            self._callback(owner.on_order_report, self._contexts[participant_id], report)
         return report
 
-    def _notify_executions(self, result: SubmitResult, intent: OrderIntent) -> None:
+    def _notify_executions(
+        self,
+        trades: Sequence[Trade],
+        resting_cancels: Sequence[RestingCancel],
+        intent: OrderIntent,
+    ) -> None:
         """Records trades and notifies both sides of every execution and the owners of orders
         removed by self-trade prevention, in exchange sequence order."""
-        notifications: list[tuple[int, Callable[[], None]]] = []
-        for trade in result.trades:
-            # Books first, so that every callback sees portfolios that include this trade.
-            if trade.buyer == trade.seller:
-                # A self-trade moves nothing: no cash, no shares, no realized P&L.
-                self._portfolios[trade.buyer].apply_self_trade(
-                    trade.instrument, trade.price, trade.quantity
-                )
-                continue
-            self._portfolios[trade.buyer].apply_fill(
-                trade.instrument, Side.BUY, trade.price, trade.quantity
-            )
-            self._portfolios[trade.seller].apply_fill(
-                trade.instrument, Side.SELL, trade.price, trade.quantity
-            )
-        for trade in result.trades:
+        # (Exchange sequence, callback, context, what to report). Nobody is called before every
+        # trade is booked, so every callback sees portfolios that include them all.
+        notifications: list[tuple[int, Callable[..., None], SimulationContext, object]] = []
+        side, opposite = intent.side, _opposite(intent.side)
+        buying = side is Side.BUY
+        for trade in trades:
             public = self._recorder.record(trade)
             if self._track_changes:
                 self._pending_trades.append(public)
-            if trade.aggressor_side is Side.BUY:
-                aggressor, resting = trade.buyer, trade.seller
+            trade_id, time, instrument, price, quantity, _ = public
+            buyer, seller = trade.buyer, trade.seller
+            if buyer == seller:
+                # A self-trade moves nothing: no cash, no shares, no realized P&L.
+                self._portfolios[buyer].apply_self_trade(instrument, price, quantity)
             else:
-                aggressor, resting = trade.seller, trade.buyer
-            # With self-trades allowed both entries can name the same participant: it then
-            # receives two fills, one for each of its orders.
-            for owner, order_id, is_aggressor in (
-                (aggressor, trade.aggressor_order_id, True),
-                (resting, trade.resting_order_id, False),
-            ):
-                participant = self._participants.get(owner)
-                if participant is None:
-                    continue
-                side = intent.side if is_aggressor else _opposite(intent.side)
+                self._portfolios[buyer].apply_fill(instrument, Side.BUY, price, quantity)
+                self._portfolios[seller].apply_fill(instrument, Side.SELL, price, quantity)
+            aggressor, resting = (buyer, seller) if buying else (seller, buyer)
+            sequence = trade.sequence
+            # With self-trades allowed both can be the same participant: it then receives two
+            # fills, one for each of its orders.
+            participant = self._participants.get(aggressor)
+            if participant is not None:
                 fill = Fill(
-                    trade_id=trade.id,
-                    time=trade.timestamp,
-                    instrument=trade.instrument,
-                    order_id=order_id,
-                    side=side,
-                    price=trade.price,
-                    quantity=trade.quantity,
-                    is_aggressor=is_aggressor,
+                    trade_id,
+                    time,
+                    instrument,
+                    trade.aggressor_order_id,
+                    side,
+                    price,
+                    quantity,
+                    is_aggressor=True,
                 )
                 notifications.append(
-                    (trade.sequence, _bind_fill(participant, self._contexts[owner], fill))
+                    (sequence, participant.on_fill, self._contexts[aggressor], fill)
                 )
-        for cancel in result.resting_cancels:
+            participant = self._participants.get(resting)
+            if participant is not None:
+                fill = Fill(
+                    trade_id,
+                    time,
+                    instrument,
+                    trade.resting_order_id,
+                    opposite,
+                    price,
+                    quantity,
+                    is_aggressor=False,
+                )
+                notifications.append((sequence, participant.on_fill, self._contexts[resting], fill))
+        for cancel in resting_cancels:
             participant = self._participants.get(cancel.owner)
             if participant is None:
                 continue
@@ -801,11 +832,12 @@ class Simulation:
                 reason=CancelReason.SELF_TRADE_PREVENTION,
             )
             notifications.append(
-                (cancel.sequence, _bind_cancel(participant, self._contexts[cancel.owner], report))
+                (cancel.sequence, participant.on_cancel, self._contexts[cancel.owner], report)
             )
-        notifications.sort(key=lambda item: item[0])  # Stable: aggressor before resting fill.
-        for _, notify in notifications:
-            self._callback(notify)
+        if resting_cancels:  # Trades alone are in sequence order already.
+            notifications.sort(key=lambda item: item[0])  # Stable: aggressor before resting fill.
+        for _, notify, ctx, what in notifications:
+            self._callback(notify, ctx, what)
 
     def _execute_cancel(self, participant_id: int, instrument: int, order_id: int) -> CancelReport:
         self._cancels_requested += 1
@@ -827,11 +859,8 @@ class Simulation:
                 status, code = CancelStatus.CANCELLED, _CANCELLED
                 cancelled_quantity = result.cancelled_quantity
                 self._dirty.add(instrument)
-        # The order id is the engine's unsigned 64-bit type, so it is packed unsigned. For ids
-        # below 2**63 the bytes equal the signed encoding, so recorded digests are unchanged.
         self._digest.update(
-            struct.pack(
-                "<BqqqQqq",
+            _pack_cancel(
                 _CANCEL,
                 self._now,
                 participant_id,
@@ -851,8 +880,7 @@ class Simulation:
         )
         owner = self._participants.get(participant_id)
         if owner is not None:
-            ctx = self._contexts[participant_id]
-            self._callback(lambda: owner.on_cancel(ctx, report))
+            self._callback(owner.on_cancel, self._contexts[participant_id], report)
         return report
 
     def publish_news(self, news: News) -> None:
@@ -870,12 +898,12 @@ class Simulation:
             self._pending_news.append(news)
         for pid, participant in self._participants.items():
             if participant is not self._environment:
-                self._callback(_bind_news(participant, self._contexts[pid], news))
+                self._callback(participant.on_news, self._contexts[pid], news)
 
-    def _callback(self, call: Callable[[], None]) -> None:
+    def _callback(self, call: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> None:
         self._callback_depth += 1  # A counter, not a flag: callbacks can nest.
         try:
-            call()
+            call(*args, **kwargs)
         finally:
             self._callback_depth -= 1
 
@@ -915,42 +943,51 @@ class Simulation:
         self._digest_end(state)
         self._state = state
         for pid, participant in self._participants.items():
-            self._callback(_bind_stop(participant, self._contexts[pid]))
+            self._callback(participant.on_stop, self._contexts[pid])
 
     def _digest_end(self, state: SimulationState) -> None:
         # How and when the run ended is part of what happened.
         self._digest.update(struct.pack("<Bqq", _END, self._now, _END_STATE_CODE[state]))
 
     # ---- Digest ---------------------------------------------------------------------------------
-    def _digest_record(self, kind: int, *fields: int) -> None:
-        self._digest.update(struct.pack(f"<Bq{len(fields)}q", kind, self._now, *fields))
-
-    def _digest_order(self, participant_id: int, intent: OrderIntent, result: SubmitResult) -> None:
-        self._digest_record(
-            _ORDER,
-            participant_id,
-            intent.instrument,
-            intent.side.value,
-            intent.quantity,
-            intent.order_type.value,
-            intent.price,
-            intent.time_in_force.value,
-            intent.self_trade_prevention.value,
-            result.order_id,
-            result.sequence,
-            result.status.value,
-            result.reject_reason.value,
-            result.cancel_reason.value,
-            result.filled_quantity,
-            result.resting_quantity,
-            result.cancelled_quantity,
-            len(result.trades),
-            len(result.resting_cancels),
+    def _digest_order(
+        self,
+        participant_id: int,
+        report: OrderReport,
+        sequence: int,
+        trades: Sequence[Trade],
+        resting_cancels: Sequence[RestingCancel],
+    ) -> None:
+        intent = report.intent
+        # (``_value_`` is the documented attribute behind ``value``, without the property.)
+        update = self._digest.update
+        update(
+            _pack_order(
+                _ORDER,
+                self._now,
+                participant_id,
+                intent.instrument,
+                intent.side._value_,
+                intent.quantity,
+                intent.order_type._value_,
+                intent.price,
+                intent.time_in_force._value_,
+                intent.self_trade_prevention._value_,
+                report.order_id,
+                sequence,
+                report.status._value_,
+                report.reject_reason._value_,
+                report.cancel_reason._value_,
+                report.filled_quantity,
+                report.resting_quantity,
+                report.cancelled_quantity,
+                len(trades),
+                len(resting_cancels),
+            )
         )
-        for trade in result.trades:
-            self._digest.update(
-                struct.pack(
-                    "<6q",
+        for trade in trades:
+            update(
+                _pack_trade(
                     trade.id,
                     trade.sequence,
                     trade.price,
@@ -959,15 +996,20 @@ class Simulation:
                     trade.sell_order_id,
                 )
             )
-        for cancel in result.resting_cancels:
-            self._digest.update(
-                struct.pack("<3q", cancel.order_id, cancel.sequence, cancel.cancelled_quantity)
+        for cancel in resting_cancels:
+            update(
+                _pack_resting_cancel(cancel.order_id, cancel.sequence, cancel.cancelled_quantity)
             )
 
     # ---- Guards ---------------------------------------------------------------------------------
     def _require(self, allowed: Collection[SimulationState], action: str) -> None:
         if self._state not in allowed:
             raise SimulationStateError(f"cannot {action} while {self._state.value}")
+
+    def _require_active(self, action: str) -> None:
+        # As _require(_ACTIVE, action), without hashing the state: asked for every event.
+        if self._state is not SimulationState.RUNNING:
+            self._require(_ACTIVE, action)
 
     def _require_participant(self, participant_id: int) -> None:
         if participant_id not in self._participants:
@@ -990,25 +1032,3 @@ def _opposite(side: Side) -> Side:
 def _environment_id(simulation: Simulation) -> int | None:
     environment = simulation.environment
     return None if environment is None else environment.participant_id
-
-
-def _bind_news(participant: Participant, ctx: SimulationContext, news: News) -> Callable[[], None]:
-    return lambda: participant.on_news(ctx, news)
-
-
-def _bind_start(participant: Participant, ctx: SimulationContext) -> Callable[[], None]:
-    return lambda: participant.on_start(ctx)
-
-
-def _bind_stop(participant: Participant, ctx: SimulationContext) -> Callable[[], None]:
-    return lambda: participant.on_stop(ctx)
-
-
-def _bind_fill(participant: Participant, ctx: SimulationContext, fill: Fill) -> Callable[[], None]:
-    return lambda: participant.on_fill(ctx, fill)
-
-
-def _bind_cancel(
-    participant: Participant, ctx: SimulationContext, report: CancelReport
-) -> Callable[[], None]:
-    return lambda: participant.on_cancel(ctx, report)

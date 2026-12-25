@@ -25,7 +25,7 @@ class Counterparties(SimulationObserver):
         simulation.add_observer(self)  # The kernel calls on_reset when it is reset.
 
     def on_order(self, event: OrderEvent) -> None:
-        for trade in event.result.trades:
+        for trade in event.trades:
             recent = self._trades.setdefault(trade.instrument, OrderedDict())
             recent[trade.id] = (trade.buyer, trade.seller)
             if len(recent) > self._limit:

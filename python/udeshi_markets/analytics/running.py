@@ -33,9 +33,7 @@ class FloatSum:
         self.count = 0
 
     def add(self, value: float) -> None:
-        if self.count == 0:
-            self._total = 0 + value  # sum() starts from the int 0, so 0 + -0.0 is 0.0.
-        else:
+        if self.count:
             total = self._total
             result = total + value
             if abs(total) >= abs(value):
@@ -43,6 +41,8 @@ class FloatSum:
             else:
                 self._compensation += (value - result) + total
             self._total = result
+        else:
+            self._total = 0 + value  # sum() starts from the int 0, so 0 + -0.0 is 0.0.
         self.count += 1
 
     @property
@@ -63,33 +63,33 @@ class RunningMean:
     arithmetic at the first float, which a running total cannot reproduce, so mixing them
     raises TypeError instead of giving a different mean."""
 
-    __slots__ = ("_float_deviations", "_int_deviations", "_origin", "count")
+    __slots__ = ("_exact", "_float_deviations", "_int_deviations", "_origin", "count")
 
     def __init__(self) -> None:
         self._origin: float = 0
-        self._int_deviations = 0
+        self._exact = True  # The values are ints.
+        self._int_deviations: float = 0
         self._float_deviations = FloatSum()
         self.count = 0
 
     def add(self, value: float) -> None:
+        exact = isinstance(value, int)
         if self.count == 0:
             self._origin = value
-        elif isinstance(value, int) != isinstance(self._origin, int):
+            self._exact = exact
+        elif exact is not self._exact:
             raise TypeError("RunningMean takes all ints or all floats, not a mix")
-        deviation = value - self._origin
-        if isinstance(deviation, int):
-            self._int_deviations += deviation
+        if exact:
+            self._int_deviations += value - self._origin
         else:
-            self._float_deviations.add(deviation)
+            self._float_deviations.add(value - self._origin)
         self.count += 1
 
     @property
     def value(self) -> float | None:
         if self.count == 0:
             return None
-        total = (
-            self._int_deviations if isinstance(self._origin, int) else self._float_deviations.value
-        )
+        total = self._int_deviations if self._exact else self._float_deviations.value
         return self._origin + total / self.count
 
 
@@ -108,14 +108,16 @@ class RunningVariance:
     def add(self, value: float) -> None:
         if self.count == 0:
             self._origin = self._low = self._high = value
-        else:
-            self._low = min(self._low, value)
-            self._high = max(self._high, value)
+        elif value < self._low:
+            self._low = value
+        elif value > self._high:
+            self._high = value
         deviation = value - self._origin
         self.count += 1
         delta = deviation - self._mean
-        self._mean += delta / self.count
-        self._m2 += delta * (deviation - self._mean)
+        mean = self._mean + delta / self.count
+        self._mean = mean
+        self._m2 += delta * (deviation - mean)
 
     @property
     def value(self) -> float | None:
@@ -175,7 +177,8 @@ class RunningDrawdown:
             self._peak = value
             self._worst = 0.0
             self._worst_fraction = 0.0 if value > 0 else None
-        self._peak = max(self._peak, value)
+        if value > self._peak:
+            self._peak = value
         drop = self._peak - value
         if drop > self._worst:
             self._worst = drop

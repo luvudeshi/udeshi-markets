@@ -8,8 +8,7 @@ data plus reports about its own orders. It never learns a counterparty's identit
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from udeshi_markets._engine import CancelReason, OrderStatus, RejectReason, Side
 from udeshi_markets.simulation.events import INT64_MAX, News, OrderIntent
@@ -26,8 +25,9 @@ class CancelStatus(enum.Enum):
     UNKNOWN_INSTRUMENT = "unknown_instrument"
 
 
-@dataclass(frozen=True, slots=True)
-class Fill:
+# What participants are told, and shared records such as the public tape, are named tuples: they
+# cannot be modified by whoever receives them, and build fast enough to make for every order.
+class Fill(NamedTuple):
     """One execution, from one participant's point of view."""
 
     trade_id: int
@@ -40,8 +40,7 @@ class Fill:
     is_aggressor: bool  # True if this participant's order removed liquidity.
 
 
-@dataclass(frozen=True, slots=True)
-class OrderReport:
+class OrderReport(NamedTuple):
     """The outcome of one of the participant's own submissions."""
 
     time: int
@@ -55,8 +54,7 @@ class OrderReport:
     cancelled_quantity: int
 
 
-@dataclass(frozen=True, slots=True)
-class CancelReport:
+class CancelReport(NamedTuple):
     """A participant's resting order left the book without trading (or a cancel failed)."""
 
     time: int

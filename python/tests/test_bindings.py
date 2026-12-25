@@ -704,3 +704,59 @@ def test_random_order_flow_preserves_engine_invariants(
         still_resting = 0 if resting is None else resting.remaining_quantity
         accounted = ledger.filled.get(order_id, 0) + ledger.cancelled.get(order_id, 0)
         assert accounted + still_resting == requested, f"order {order_id}"
+
+
+def test_enum_members_cross_the_boundary_as_the_same_objects(exchange: Exchange) -> None:
+    """Conversion compares members by identity: every member round-trips to itself, and nothing
+    else is accepted (an equal value, or a member of another enum)."""
+    request = OrderRequest(instrument=0, side=Side.BUY, quantity=1)
+    fields: list[tuple[str, type[enum.Enum]]] = [
+        ("side", Side),
+        ("type", OrderType),
+        ("time_in_force", TimeInForce),
+        ("self_trade_prevention", SelfTradePrevention),
+    ]
+    for name, kind in fields:
+        for member in kind:
+            setattr(request, name, member)
+            assert getattr(request, name) is member
+        for other in (0, None, OrderStatus.REJECTED):
+            with pytest.raises(TypeError):
+                setattr(request, name, other)
+
+
+def test_submit_order_is_submit_without_the_request_object() -> None:
+    def book() -> Exchange:
+        ex = Exchange()
+        ex.add_instrument(symbol="ACME", tick_size=0.01, reference_price=10_000)
+        return ex
+
+    one, other = book(), book()
+    gtc, ioc = TimeInForce.GOOD_TILL_CANCEL, TimeInForce.IMMEDIATE_OR_CANCEL
+    allow, protect = SelfTradePrevention.ALLOW, SelfTradePrevention.CANCEL_RESTING
+    for side, quantity, kind, price, tif, owner, stp in (
+        (Side.BUY, 5, OrderType.LIMIT, 9_990, gtc, 1, allow),
+        (Side.BUY, 7, OrderType.LIMIT, 9_980, gtc, 2, allow),
+        (Side.SELL, 6, OrderType.LIMIT, 9_980, ioc, 2, protect),
+        (Side.SELL, 9, OrderType.MARKET, 0, gtc, 3, allow),
+        (Side.SELL, 0, OrderType.LIMIT, 9_980, gtc, 3, allow),  # Rejected.
+    ):
+        a = one.submit_order(0, side, quantity, kind, price, tif, owner, stp, 77)
+        b = other.submit(
+            OrderRequest(
+                instrument=0,
+                side=side,
+                quantity=quantity,
+                type=kind,
+                price=price,
+                time_in_force=tif,
+                owner=owner,
+                self_trade_prevention=stp,
+                timestamp=77,
+            )
+        )
+        assert repr(a) == repr(b)
+        assert a.trades == b.trades
+        assert a.resting_cancels == b.resting_cancels
+    assert one.recent_trades(0)
+    assert one.book_snapshot(0) == other.book_snapshot(0)

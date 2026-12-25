@@ -40,6 +40,19 @@ class OrderIntent:
         # participant's own call, rather than in the middle of event dispatch. Values that fit
         # but break the exchange's rules (a zero quantity, an off-grid price) are rejected by the
         # exchange, with a reason, like any other order.
+        if (
+            type(self.instrument) is int
+            and 0 <= self.instrument <= UINT32_MAX
+            and type(self.quantity) is int
+            and INT64_MIN <= self.quantity <= INT64_MAX
+            and type(self.price) is int
+            and INT64_MIN <= self.price <= INT64_MAX
+            and type(self.side) is Side
+            and type(self.order_type) is OrderType
+            and type(self.time_in_force) is TimeInForce
+            and type(self.self_trade_prevention) is SelfTradePrevention
+        ):
+            return  # The usual case, settled at once. Otherwise, say what is wrong:
         require_int("instrument", self.instrument, 0, UINT32_MAX)
         require_int("quantity", self.quantity, INT64_MIN, INT64_MAX)
         require_int("price", self.price, INT64_MIN, INT64_MAX)
@@ -53,7 +66,9 @@ class OrderIntent:
                 raise TypeError(f"{name} must be a {kind.__name__}, not {type(value).__name__}")
 
 
-@dataclass(frozen=True, slots=True)
+# The next three never leave the kernel, which builds one per event: they are not frozen, because
+# a frozen dataclass takes almost three times as long to build.
+@dataclass(slots=True)
 class OrderArrival:
     """An order reaching the exchange."""
 
@@ -61,7 +76,7 @@ class OrderArrival:
     intent: OrderIntent
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class CancelArrival:
     """A cancel request reaching the exchange."""
 
@@ -70,12 +85,13 @@ class CancelArrival:
     order_id: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class Wakeup:
     """A timer a participant scheduled for itself."""
 
     participant_id: int
     tag: str
+    encoded_tag: bytes  # As digested.
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,11 +120,8 @@ class NewsArrival:
 Event = OrderArrival | CancelArrival | Wakeup | NewsArrival
 
 
-@dataclass(frozen=True, slots=True)
-class ScheduledEvent:
-    time: int
-    sequence: int
-    event: Event
+ScheduledEvent = tuple[int, int, Event]
+"""(simulated time, sequence, event)."""
 
 
 class EventQueue:
@@ -117,20 +130,23 @@ class EventQueue:
     __slots__ = ("_heap", "_next_sequence")
 
     def __init__(self) -> None:
-        self._heap: list[tuple[int, int, Event]] = []
+        self._heap: list[ScheduledEvent] = []
         self._next_sequence = 0
 
-    def push(self, time: int, event: Event) -> ScheduledEvent:
-        require_int("event time", time, 0, INT64_MAX)  # Never before time zero.
-        sequence = self._next_sequence
-        self._next_sequence += 1
+    def push(self, time: int, event: Event) -> None:
+        if type(time) is not int or not 0 <= time <= INT64_MAX:  # Never before time zero.
+            require_int("event time", time, 0, INT64_MAX)
         # The sequence is unique, so tuples never fall through to comparing events.
-        heapq.heappush(self._heap, (time, sequence, event))
-        return ScheduledEvent(time, sequence, event)
+        heapq.heappush(self._heap, (time, self._next_sequence, event))
+        self._next_sequence += 1
 
     def pop(self) -> ScheduledEvent:
-        time, sequence, event = heapq.heappop(self._heap)
-        return ScheduledEvent(time, sequence, event)
+        return heapq.heappop(self._heap)
+
+    def pop_until(self, time: int) -> ScheduledEvent | None:
+        """The next event, if it is due at or before ``time``."""
+        heap = self._heap
+        return heapq.heappop(heap) if heap and heap[0][0] <= time else None
 
     def peek_time(self) -> int | None:
         return self._heap[0][0] if self._heap else None

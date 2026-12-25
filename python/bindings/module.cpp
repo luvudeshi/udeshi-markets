@@ -16,6 +16,8 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -24,8 +26,72 @@
 #include <vector>
 
 #include "udeshi/exchange.hpp"
+#include "udeshi/random.hpp"
 
 namespace py = pybind11;
+
+namespace udeshi {
+namespace {
+
+// The Python members of an engine enum, indexed by value (every engine enum counts up from 0).
+// Filled by bind_enums and never released: enum members live as long as the module does.
+template <typename Enum>
+struct EnumMembers {
+  static inline std::array<PyObject*, 16> by_value{};
+};
+
+}  // namespace
+}  // namespace udeshi
+
+// Enum conversion through that table. pybind11's own caster calls the Python enum type with the
+// value on the way out and reads `.value` on the way in, a few hundred nanoseconds of Python each
+// time, and every order crosses the boundary with some ten enums. Members are singletons, so
+// comparing pointers recognises exactly the objects of the enum type and nothing else.
+namespace pybind11::detail {
+
+template <typename Enum>
+class CachedEnumCaster {
+ public:
+  PYBIND11_TYPE_CASTER(Enum, const_name<Enum>());
+
+  bool load(handle source, bool /*convert*/) {
+    const auto& members = udeshi::EnumMembers<Enum>::by_value;
+    for (std::size_t i = 0; i < members.size() && members[i] != nullptr; ++i) {
+      if (members[i] == source.ptr()) {
+        value = static_cast<Enum>(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static handle cast(Enum source, return_value_policy /*policy*/, handle /*parent*/) {
+    PyObject* member = udeshi::EnumMembers<Enum>::by_value.at(static_cast<std::size_t>(source));
+    if (member == nullptr) {
+      throw cast_error("engine enum value without a Python member");
+    }
+    return handle(member).inc_ref();
+  }
+};
+
+#define UDESHI_CACHED_ENUM(Enum)                                    \
+  template <>                                                       \
+  struct type_caster_enum_type_enabled<Enum> : std::false_type {};  \
+  template <>                                                       \
+  class type_caster<Enum> : public CachedEnumCaster<Enum> {}
+
+UDESHI_CACHED_ENUM(udeshi::Side);
+UDESHI_CACHED_ENUM(udeshi::OrderType);
+UDESHI_CACHED_ENUM(udeshi::TimeInForce);
+UDESHI_CACHED_ENUM(udeshi::SelfTradePrevention);
+UDESHI_CACHED_ENUM(udeshi::OrderStatus);
+UDESHI_CACHED_ENUM(udeshi::RejectReason);
+UDESHI_CACHED_ENUM(udeshi::CancelReason);
+UDESHI_CACHED_ENUM(udeshi::CancelOutcome);
+
+#undef UDESHI_CACHED_ENUM
+
+}  // namespace pybind11::detail
 
 namespace udeshi {
 namespace {
@@ -77,6 +143,30 @@ std::vector<Order> orders_at(const Exchange& exchange, InstrumentId instrument, 
   return copies;
 }
 
+OrderRequest make_request(InstrumentId instrument, Side side, Quantity quantity, OrderType type,
+                          Price price, TimeInForce time_in_force, TraderId owner,
+                          SelfTradePrevention self_trade_prevention, Timestamp timestamp) {
+  OrderRequest r;
+  r.instrument = instrument;
+  r.side = side;
+  r.quantity = quantity;
+  r.type = type;
+  r.price = price;
+  r.time_in_force = time_in_force;
+  r.owner = owner;
+  r.self_trade_prevention = self_trade_prevention;
+  r.timestamp = timestamp;
+  return r;
+}
+
+template <typename Enum>
+void remember_members(const py::module_& m, const char* name) {
+  for (const py::handle member : m.attr(name)) {
+    const auto value = member.attr("value").cast<std::size_t>();
+    EnumMembers<Enum>::by_value.at(value) = member.inc_ref().ptr();
+  }
+}
+
 void bind_enums(py::module_& m) {
   py::native_enum<Side>(m, "Side", "enum.Enum")
       .value("BUY", Side::Buy)
@@ -123,25 +213,20 @@ void bind_enums(py::module_& m) {
       .value("UNKNOWN_INSTRUMENT", CancelOutcome::UnknownInstrument)
       .value("ORDER_NOT_FOUND", CancelOutcome::OrderNotFound)
       .finalize();
+
+  remember_members<Side>(m, "Side");
+  remember_members<OrderType>(m, "OrderType");
+  remember_members<TimeInForce>(m, "TimeInForce");
+  remember_members<SelfTradePrevention>(m, "SelfTradePrevention");
+  remember_members<OrderStatus>(m, "OrderStatus");
+  remember_members<RejectReason>(m, "RejectReason");
+  remember_members<CancelReason>(m, "CancelReason");
+  remember_members<CancelOutcome>(m, "CancelOutcome");
 }
 
 void bind_value_types(py::module_& m) {
   py::class_<OrderRequest>(m, "OrderRequest", "An order as submitted by a trader (prices in ticks).")
-      .def(py::init([](InstrumentId instrument, Side side, Quantity quantity, OrderType type,
-                       Price price, TimeInForce time_in_force, TraderId owner,
-                       SelfTradePrevention self_trade_prevention, Timestamp timestamp) {
-             OrderRequest r;
-             r.instrument = instrument;
-             r.side = side;
-             r.quantity = quantity;
-             r.type = type;
-             r.price = price;
-             r.time_in_force = time_in_force;
-             r.owner = owner;
-             r.self_trade_prevention = self_trade_prevention;
-             r.timestamp = timestamp;
-             return r;
-           }),
+      .def(py::init(&make_request),
            py::kw_only(), py::arg("instrument"), py::arg("side"), py::arg("quantity"),
            py::arg("type") = OrderType::Limit, py::arg("price") = Price{0},
            py::arg("time_in_force") = TimeInForce::GoodTillCancel,
@@ -287,6 +372,20 @@ void bind_exchange(py::module_& m) {
       .def("instrument", &Exchange::instrument, py::arg("instrument"),
            py::return_value_policy::copy)
       .def("submit", &Exchange::submit, py::arg("request"))
+      .def(
+          "submit_order",
+          [](Exchange& exchange, InstrumentId instrument, Side side, Quantity quantity,
+             OrderType type, Price price, TimeInForce time_in_force, TraderId owner,
+             SelfTradePrevention self_trade_prevention, Timestamp timestamp) {
+            return exchange.submit(make_request(instrument, side, quantity, type, price,
+                                                time_in_force, owner, self_trade_prevention,
+                                                timestamp));
+          },
+          py::arg("instrument"), py::arg("side"), py::arg("quantity"), py::arg("type"),
+          py::arg("price"), py::arg("time_in_force"), py::arg("owner"),
+          py::arg("self_trade_prevention"), py::arg("timestamp"),
+          "submit() with the request's fields, without building an OrderRequest first: the "
+          "simulation kernel's path for every order.")
       .def("cancel", &Exchange::cancel, py::arg("instrument"), py::arg("order_id"))
       .def("book_snapshot", &Exchange::book_snapshot, py::arg("instrument"),
            py::arg("depth") = std::size_t{10})
@@ -317,6 +416,27 @@ void bind_exchange(py::module_& m) {
             exchange.order_book(instrument).check_invariants();
           },
           py::arg("instrument"), "Raises RuntimeError if the book's internal invariants fail.");
+}
+
+void bind_random(py::module_& m) {
+  m.def("deterministic_log", &deterministic_log, py::arg("x"),
+        "Natural logarithm, identical on every platform (within 2 ulps). Raises ValueError unless "
+        "x is positive and finite.");
+  m.def("deterministic_exp", &deterministic_exp, py::arg("x"),
+        "e**x, identical on every platform (within 2 ulps). Raises OverflowError above "
+        "ln(DBL_MAX), like math.exp.");
+  py::class_<RandomStream>(m, "RandomStream",
+                           "SplitMix64 with distributions identical on every platform.")
+      .def(py::init<std::uint64_t>(), py::arg("seed"))
+      .def("next_u64", &RandomStream::next_u64)
+      .def("random", &RandomStream::random)
+      .def("uniform", &RandomStream::uniform, py::arg("low"), py::arg("high"))
+      .def("bernoulli", &RandomStream::bernoulli, py::arg("probability"))
+      .def("exponential", &RandomStream::exponential, py::arg("rate"))
+      .def("normal", &RandomStream::normal, py::arg("mean") = 0.0, py::arg("stddev") = 1.0)
+      .def(py::pickle([](const RandomStream& stream) { return stream.state(); },
+                      [](std::uint64_t state) { return RandomStream(state); }),
+           "A copy continues from the same point.");
 }
 
 }  // namespace
@@ -353,6 +473,7 @@ PYBIND11_MODULE(_engine, m) {
   bind_enums(m);
   bind_value_types(m);
   bind_exchange(m);
+  bind_random(m);
   m.def("price_to_ticks", &price_to_ticks, py::arg("price"), py::arg("tick_size"),
         "Converts a currency price to ticks with the exchange's exact rules; raises ValueError "
         "for an off-grid, negative, non-finite or out-of-range price or an invalid tick size.");

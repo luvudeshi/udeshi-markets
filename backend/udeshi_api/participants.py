@@ -27,7 +27,7 @@ from udeshi_api.schemas import (
     StatusName,
     StrategyName,
 )
-from udeshi_api.serialization import PriceFormat, open_order_out
+from udeshi_api.serialization import Fields, PriceFormat, open_order_out
 from udeshi_markets import OrderStatus, OrderType, Side, TimeInForce
 from udeshi_markets.agents import TradingAgent
 from udeshi_markets.simulation import (
@@ -35,7 +35,6 @@ from udeshi_markets.simulation import (
     News,
     OrderReport,
     Participant,
-    Position,
     Simulation,
     to_seconds,
 )
@@ -111,11 +110,12 @@ class ParticipantViews:
         self._money_places = max(fmt.places for fmt in self._formats) + 2
 
     def leaderboard(self) -> list[AgentOut]:
+        return [AgentOut.model_validate(fields) for fields in self.leaderboard_fields()]
+
+    def leaderboard_fields(self) -> list[Fields]:
+        """The leaderboard as the stream sends it (see serialization.py)."""
         marks = self._simulation.marks()
-        return [
-            AgentOut.model_validate(self._summary(p, marks))
-            for p in self._simulation.participants.values()
-        ]
+        return [self._summary(p, marks) for p in self._simulation.participants.values()]
 
     def detail(self, participant_id: int) -> AgentDetailOut:
         participant = self._simulation.participants.get(participant_id)
@@ -140,18 +140,19 @@ class ParticipantViews:
         )
 
     # ---- Parts ---------------------------------------------------------------------------------
-    def _summary(self, participant: Participant, marks: Sequence[Fraction]) -> dict[str, object]:
+    def _summary(self, participant: Participant, marks: Sequence[Fraction]) -> Fields:
         simulation = self._simulation
         pid = participant.participant_id
         portfolio = simulation.portfolio(pid)
         symbols = simulation.config.symbols
-        details = [portfolio.details(i) for i in range(len(symbols))]
+        quantities = portfolio.positions()
+        trades = portfolio.trade_count()
         # Valuation is the portfolio's own (one implementation, in the simulation layer).
         equity = portfolio.equity(marks)
         unrealized = portfolio.unrealized_pnl(marks)
         initial = portfolio.initial_cash
-        total = portfolio.total_pnl(marks)
-        orders_submitted, fills = _activity(participant, sum(d.trades for d in details))
+        total = equity - initial
+        orders_submitted, fills = _activity(participant, trades)
         return {
             "id": pid,
             "name": participant.name,
@@ -164,13 +165,11 @@ class ParticipantViews:
             "unrealized_pnl": self._money(unrealized),
             "return_pct": None if initial == 0 else round(float(total / initial * 100), 6),
             "sharpe_ratio": None if self._sharpe is None else _rounded(self._sharpe(pid)),
-            "positions": {
-                symbols[i]: details[i].quantity for i in self._held(participant, details)
-            },
-            "trades": sum(d.trades for d in details),
+            "positions": {symbols[i]: quantities[i] for i in self._held(participant, quantities)},
+            "trades": trades,
             "orders_submitted": orders_submitted,
             "fills": fills,
-            "filled_quantity": sum(d.bought + d.sold for d in details),
+            "filled_quantity": portfolio.filled_quantity(),
         }
 
     def _positions(self, participant: Participant, marks: Sequence[Fraction]) -> list[PositionOut]:
@@ -179,7 +178,7 @@ class ParticipantViews:
         symbols = simulation.config.symbols
         details = [portfolio.details(i) for i in range(len(symbols))]
         positions = []
-        for i in self._held(participant, details):
+        for i in self._held(participant, portfolio.positions()):
             d = details[i]
             fmt = self._formats[i]
             average = d.average_price
@@ -243,10 +242,10 @@ class ParticipantViews:
             cancelled_quantity=report.cancelled_quantity,
         )
 
-    def _held(self, participant: Participant, details: Sequence[Position]) -> list[int]:
+    def _held(self, participant: Participant, quantities: Sequence[int]) -> list[int]:
         """The instruments a participant trades, plus any other it holds a position in."""
-        traded = set(_instruments(participant, len(details)))
-        return sorted(traded | {i for i, d in enumerate(details) if d.quantity})
+        traded = _instruments(participant, len(quantities))
+        return [i for i, quantity in enumerate(quantities) if quantity or i in traded]
 
     def _value(self, instrument: int, quantity: int, marks: Sequence[Fraction]) -> Fraction:
         """``quantity`` shares at the mark, in currency (exact)."""
