@@ -4,12 +4,14 @@ import { Button } from "@/components/ui/controls";
 import { buildCommands, SECTIONS, type CommandActions } from "@/lib/commands/registry";
 
 import { commandState } from "./actions";
+import { useCommands } from "./commands-store";
 import { Key } from "./Keys";
 import { useDialog } from "./useDialog";
 
 /** Every command that has a key, with it. */
 export function ShortcutSheet({ actions }: { actions: CommandActions }) {
   const dialog = useDialog("shortcuts");
+  const singleKeys = useCommands((state) => state.singleKeys);
   const commands = dialog.open ? buildCommands(commandState(), actions) : [];
   return (
     <dialog
@@ -58,9 +60,19 @@ export function ShortcutSheet({ actions }: { actions: CommandActions }) {
           </section>
         ))}
       </div>
-      <p className="border-t border-line px-4 py-2 text-muted">
-        Shortcuts rest while you type or a dialog is open.
-      </p>
+      <footer className="flex flex-wrap items-center justify-between gap-x-6 border-t border-line px-4 py-2 text-muted">
+        <p>Shortcuts rest while you type or a dialog is open.</p>
+        <label className="flex min-h-6 cursor-pointer items-center gap-2 text-text touch:min-h-11">
+          <input
+            type="checkbox"
+            checked={singleKeys}
+            onChange={(event) => useCommands.getState().setSingleKeys(event.target.checked)}
+            className="size-3.5 accent-accent"
+            data-testid="single-keys"
+          />
+          Use single keys
+        </label>
+      </footer>
     </dialog>
   );
 }

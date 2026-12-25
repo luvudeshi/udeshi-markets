@@ -179,3 +179,44 @@ test("a finished run cannot be resumed from the keyboard", async ({ page, reques
   await expect(page.getByTestId("toast")).toContainText("This run has ended");
   await expect(page.getByTestId("sim-state")).toHaveText("stopped");
 });
+
+test("single keys can be turned off, and stay off", async ({ page, request }) => {
+  await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  const chart = page.getByTestId("chart");
+  await page.keyboard.press("?");
+  await page.getByTestId("single-keys").uncheck();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("3");
+  await expect(page.getByTestId("open-move").locator("kbd")).toHaveCount(0);
+  await expect(chart).toHaveAttribute("data-symbol", "ACME");
+  await page.reload();
+  await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
+  await expect(page.getByTestId("open-move").locator("kbd")).toHaveCount(0);
+  await page.keyboard.press("3");
+  await expect(chart).toHaveAttribute("data-symbol", "ACME");
+  // The palette still opens, and leads to the way back.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("shortcuts");
+  await page.keyboard.press("Enter");
+  await page.getByTestId("single-keys").check();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("3");
+  await expect(chart).toHaveAttribute("data-symbol", "QUANT");
+});
+
+test("selecting what was typed does not close the palette", async ({ page, request }) => {
+  await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("volatile");
+  const palette = page.getByTestId("command-palette");
+  const box = (await palette.getByRole("combobox").boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 80, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(palette).toBeVisible();
+  await page.mouse.click(box.x - 80, box.y); // A press on the backdrop does.
+  await expect(palette).toBeHidden();
+});

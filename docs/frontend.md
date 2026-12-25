@@ -98,11 +98,13 @@ command or two.
 | Space · `.` · `+` `-` | Start, pause or resume · one step · speed |
 | `1`–`9` · `[` `]` | Market · finer or wider candles |
 | `B` `S` · `X` `F` | Ticket to buy or sell · cancel all orders, close the position (each pressed twice) |
-| `N` · `M` | Publish a headline · move the market |
+| `N` · `M` | Publish a headline (Enter then sends it) · move the market |
 | `O` `T` `A` `H` | Go to the book, tape, agents or headlines |
 | Shift `N` · `L` · Cmd/Ctrl `K` · `?` | New market · copy link · palette · all shortcuts |
 
-* Keys do nothing while something is being typed, or while a dialog or the menu is open.
+* Keys do nothing while something is being typed, or while a dialog or the menu is open. A box in
+  the shortcut sheet turns off all but Cmd/Ctrl `K`, for those whose dictation software would
+  press them (WCAG 2.1.4). The browser remembers it.
 * No single key trades. The two that do ask for a second press within three seconds.
 * Space keeps its meaning on a control reached with the keyboard. On one last clicked with the
   mouse it starts and pauses, as in a video player.
@@ -155,7 +157,7 @@ flowchart LR
   * `book` replaces the book. `simulation`, `market` and `agents` hold changed fields only and
     are merged.
   * An `event` is appended, or takes the place of the one with its `id` when it comes again with
-    a new reaction.
+    a new reaction. A reaction to one too old for the snapshot is left out.
   * `trades` and `news` are appended, keeping the most recent 200 trades per symbol and 200
     news items.
   * `bars` are placed among those held for that symbol and interval (`candles.ts`, below).

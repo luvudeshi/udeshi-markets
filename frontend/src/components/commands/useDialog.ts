@@ -9,6 +9,7 @@ import { useCommands, type CommandDialog } from "./commands-store";
 export function useDialog(name: CommandDialog) {
   const open = useCommands((state) => state.open === name);
   const dialog = useRef<HTMLDialogElement>(null);
+  const outside = useRef(false);
   useEffect(() => {
     const element = dialog.current;
     if (element === null) return;
@@ -26,8 +27,12 @@ export function useDialog(name: CommandDialog) {
         if (useCommands.getState().open === name) useCommands.getState().close();
       },
       // The dialog has no padding, so a press on the element itself is on the backdrop.
+      // One that began inside, to select what was typed, is not meant to close it.
+      onPointerDown: (event: React.PointerEvent) => {
+        outside.current = event.target === dialog.current;
+      },
       onClick: (event: React.MouseEvent) => {
-        if (event.target === dialog.current) dialog.current.close();
+        if (outside.current && event.target === dialog.current) dialog.current.close();
       },
     },
   };

@@ -4,6 +4,8 @@ import { useSyncExternalStore } from "react";
 
 import { KEYS, keyLabel, type Shortcut } from "@/lib/commands/keys";
 
+import { useCommands } from "./commands-store";
+
 const never = () => () => {};
 
 /** Whether to write ⌘ or Ctrl. The server cannot know, and writes Ctrl. */
@@ -19,6 +21,8 @@ export function useIsMac(): boolean {
  * from touch screens, which have no keys (unless it is ``always`` what the reader came for). */
 export function Key({ name, always = false }: { name: string; always?: boolean }) {
   const mac = useIsMac();
+  const works = useCommands((state) => state.singleKeys) || name.startsWith("mod+");
+  if (!works && !always) return null;
   return (
     <kbd
       aria-hidden="true"

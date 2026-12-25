@@ -23,20 +23,23 @@ const PANEL_TEST_IDS: Record<View, string> = {
   markets: "markets",
 };
 
-/** The speed asked for last, until the stream says that the speed has changed from ``from``:
- * pressing the key twice goes two places up, however far away the server is. */
-let asked: { from: number; speed: number } | null = null;
+/** How long after the server's answer the stream has surely said the same. */
+const ECHO_MS = 1_000;
+
+/** The speed asked for last. It counts until the stream has had time to say so, not just until
+ * the speed changes: pressed twice, the key goes two places up, and the first of the two comes
+ * back in between. */
+let asked: { simulationId: string; speed: number } | null = null;
 
 export function commandState(): CommandState {
   const { status, simulationId, connection, symbols, selectedSymbol, barInterval, chosenInterval } =
     useTerminal.getState();
   // As in the top bar: nothing can be done to one whose stream has ended, or that is not here.
   const current = status !== null && status.id === simulationId && connection !== "closed";
-  const speed = status?.speed ?? 1;
-  if (asked !== null && asked.from !== speed) asked = null;
+  const pending = asked?.simulationId === simulationId ? asked?.speed : undefined;
   return {
     state: current ? status.state : undefined,
-    speed: asked?.speed ?? speed,
+    speed: pending ?? status?.speed ?? 1,
     symbols,
     selectedSymbol,
     interval: chartInterval(barInterval, chosenInterval),
@@ -56,10 +59,10 @@ function onceShown(find: () => HTMLElement | null, focus: (element: HTMLElement)
   requestAnimationFrame(look);
 }
 
-async function copy(text: string, title: string, detail: string): Promise<void> {
+async function copy(text: string, title: string, detail?: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast({ title, tone: "success", detail });
+    toast({ title, tone: "success", ...(detail !== undefined && { detail }) });
   } catch {
     // Refused, or the page is not on a secure address: it can still be copied by hand.
     toast({ title: "Could not reach the clipboard. Here it is:", tone: "warning", detail: text });
@@ -136,8 +139,7 @@ export function commandActions(api: Api, router: ReturnType<typeof useRouter>): 
         );
       }),
     newMarket: () => useControls.getState().openDialog(),
-    share: () =>
-      void copy(window.location.href, "Link copied", "Anyone who opens it watches with you."),
+    share: () => void copy(window.location.href, "Link copied"),
   };
   const handler = <K extends keyof typeof defaults>(name: K) =>
     providedCommands()[name] ?? defaults[name];
@@ -146,15 +148,22 @@ export function commandActions(api: Api, router: ReturnType<typeof useRouter>): 
     act: (action) =>
       request((id) => (action === "step" ? api.step(id, STEP_EVENTS) : api.lifecycle(id, action))),
     setSpeed: (speed) => {
-      const { simulationId, status } = useTerminal.getState();
+      const { simulationId } = useTerminal.getState();
       if (simulationId === null) return;
-      asked = { from: status?.speed ?? 1, speed };
+      const mine = { simulationId, speed };
+      asked = mine;
+      const forget = () => {
+        if (asked === mine) asked = null;
+      };
       paced = paced
         .then(() => api.setSpeed(simulationId, speed))
-        .catch((error: unknown) => {
-          asked = null;
-          useControls.getState().notify(error);
-        });
+        .then(
+          () => void setTimeout(forget, ECHO_MS),
+          (error: unknown) => {
+            forget();
+            useControls.getState().notify(error);
+          },
+        );
     },
     selectSymbol: (symbol) => useTerminal.getState().selectSymbol(symbol),
     chooseInterval: (seconds) => useTerminal.getState().chooseInterval(seconds),

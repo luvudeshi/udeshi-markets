@@ -10,7 +10,7 @@ import { keyLabel, keyName } from "@/lib/commands/keys";
 import { buildCommands } from "@/lib/commands/registry";
 
 import { commandActions, commandState } from "./actions";
-import { useCommands } from "./commands-store";
+import { restoreSingleKeys, useCommands } from "./commands-store";
 
 const CommandPalette = dynamic(() =>
   import("./CommandPalette").then((module) => module.CommandPalette),
@@ -41,7 +41,7 @@ function isCovered(): boolean {
 /**
  * The keyboard shortcuts, and the two dialogs that list them. Every key goes through the same
  * list of commands as the palette. Keys do nothing while something is being typed or a dialog is
- * open. Space keeps its meaning on a control reached with the keyboard; on one that was last
+ * open, or when they were turned off in the sheet. Space keeps its meaning on a control reached with the keyboard; on one that was last
  * clicked with the mouse it starts and pauses, as in a video player.
  */
 export function Commands() {
@@ -50,6 +50,7 @@ export function Commands() {
   const actions = useMemo(() => commandActions(api, router), [api, router]);
   const used = useCommands((state) => state.used);
 
+  useEffect(restoreSingleKeys, []);
   useEffect(() => {
     /** The control the pointer pressed last, until the keyboard moves the focus. */
     let pointed: Element | null = null;
@@ -70,7 +71,12 @@ export function Commands() {
       if (key === null || event.isComposing) return;
       const target = event.target instanceof Element ? event.target : null;
       const palette = key === "mod+k";
-      if (isCovered() || (isTyping(target) && !palette)) return;
+      if (isCovered()) {
+        if (palette) event.preventDefault(); // In a browser it would leave the page for its bar.
+        return;
+      }
+      if (isTyping(target) && !palette) return;
+      if (!palette && !useCommands.getState().singleKeys) return;
       const pressable = key === "space" ? (target?.closest(PRESSABLE) ?? null) : null;
       if (pressable !== null && pressable !== pointed) return;
 
