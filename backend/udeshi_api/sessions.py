@@ -36,7 +36,6 @@ from udeshi_api.schemas import (
     MarketIn,
     NewsOut,
     OpenOrderOut,
-    OrderBookOut,
     OrderIn,
     OrderOut,
     PairIn,
@@ -46,12 +45,13 @@ from udeshi_api.schemas import (
     TradeOut,
 )
 from udeshi_api.serialization import (
+    Fields,
     PriceFormat,
-    bar_out,
-    book_out,
-    market_out,
+    bar_fields,
+    book_fields,
+    market_fields,
     open_order_out,
-    trade_out,
+    trade_fields,
 )
 from udeshi_api.settings import Settings
 from udeshi_markets import OrderType, SelfTradePrevention, Side, TimeInForce
@@ -217,8 +217,7 @@ class LiveSession:
 
     def trade(self, trade: PublicTrade) -> TradeOut:
         """A tape entry with its buyer and seller (the observer's view)."""
-        parties = self.counterparties.of(trade.instrument, trade.trade_id)
-        return trade_out(trade, self.formats[trade.instrument], parties)
+        return TradeOut.model_validate(self._trade_fields(trade))
 
     def trades(self, instrument: int, limit: int) -> list[TradeOut]:
         """The ``limit`` most recent trades, oldest first."""
@@ -460,17 +459,15 @@ class LiveSession:
             markets.append(
                 {
                     "symbol": symbol,
-                    "book": self._book(instrument).model_dump(),
-                    "market": market_out(
+                    "book": self._book(instrument),
+                    "market": market_fields(
                         exchange, instrument, fmt, self.fundamental(instrument)
-                    ).model_dump(),
+                    ),
                     "trades": [
-                        self.trade(t).model_dump()
-                        for t in recorder.trades(instrument, SNAPSHOT_TRADES)
+                        self._trade_fields(t) for t in recorder.trades(instrument, SNAPSHOT_TRADES)
                     ],
                     "bars": [
-                        bar_out(b, fmt).model_dump()
-                        for b in recorder.bars(instrument)[-SNAPSHOT_BARS:]
+                        bar_fields(b, fmt) for b in recorder.bars(instrument)[-SNAPSHOT_BARS:]
                     ],
                 }
             )
@@ -478,7 +475,7 @@ class LiveSession:
             "type": "snapshot",
             "simulation": self._status(),
             "markets": markets,
-            "agents": [agent.model_dump() for agent in self.agents()],
+            "agents": self.views.leaderboard_fields(),
             "news": [
                 item.model_dump()
                 for item in self.news(SNAPSHOT_NEWS)
@@ -509,7 +506,7 @@ class LiveSession:
         if self._leaderboard_at is not None and now - self._leaderboard_at < LEADERBOARD_SECONDS:
             return None
         self._leaderboard_at = now
-        board = [agent.model_dump() for agent in self.agents()]
+        board = self.views.leaderboard_fields()
         if board == self._last_leaderboard:
             return None
         self._last_leaderboard = board
@@ -531,9 +528,9 @@ class LiveSession:
         for instrument in sorted(changes.instruments | trades_by_instrument.keys()):
             symbol = symbols[instrument]
             fmt = self.formats[instrument]
-            updates.append(({"type": "book", **self._book(instrument).model_dump()}, symbol))
-            market = market_out(exchange, instrument, fmt, self.fundamental(instrument))
-            updates.append(({"type": "market", **market.model_dump()}, symbol))
+            updates.append(({"type": "book", **self._book(instrument)}, symbol))
+            market = market_fields(exchange, instrument, fmt, self.fundamental(instrument))
+            updates.append(({"type": "market", **market}, symbol))
             if instrument in trades_by_instrument:
                 # Like bars: a jump in time can trade more than the tape keeps. Clients get
                 # the newest trades, each with its buyer and seller, and a count of the rest.
@@ -542,7 +539,7 @@ class LiveSession:
                 message = {
                     "type": "trades",
                     "symbol": symbol,
-                    "trades": [self.trade(trade).model_dump() for trade in streamed],
+                    "trades": [self._trade_fields(trade) for trade in streamed],
                     "omitted": len(trades) - len(streamed),
                 }
                 updates.append((message, symbol))
@@ -555,14 +552,18 @@ class LiveSession:
             message = {
                 "type": "bars",
                 "symbol": symbols[instrument],
-                "bars": [bar_out(bar, fmt).model_dump() for bar in shown],
+                "bars": [bar_fields(bar, fmt) for bar in shown],
                 "omitted": len(bars) - len(shown),
             }
             updates.append((message, symbols[instrument]))
         return updates
 
-    def _book(self, instrument: int) -> OrderBookOut:
-        return book_out(
+    def _trade_fields(self, trade: PublicTrade) -> Fields:
+        parties = self.counterparties.of(trade.instrument, trade.trade_id)
+        return trade_fields(trade, self.formats[trade.instrument], parties)
+
+    def _book(self, instrument: int) -> Fields:
+        return book_fields(
             self._simulation.exchange,
             instrument,
             self._settings.stream_book_depth,

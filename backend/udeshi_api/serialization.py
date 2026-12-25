@@ -2,22 +2,28 @@
 
 All values are read from the engine and the recorder; nothing is recomputed here except unit
 conversion (ticks to currency) and rounding for display.
+
+Each view is built once, as a plain dict (``..._fields``). The REST endpoints validate it into
+its schema (``..._out``); the stream sends the dict itself, because it builds these views many
+times a second and running each through its model and back took longer than building it. The
+tests check that every streamed dict is exactly its model's dump.
 """
 
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 from udeshi_api.schemas import (
     BarOut,
-    LevelOut,
     MarketDetailOut,
     MarketOut,
     OpenOrderOut,
     OrderBookOut,
-    TradeOut,
 )
 from udeshi_markets import Exchange, LevelView, MarketStatistics, Order, Side
 from udeshi_markets.simulation import Bar, PublicTrade, to_seconds
+
+Fields = dict[str, Any]
 
 
 class PriceFormat:
@@ -47,38 +53,42 @@ def side_name(side: Side) -> str:
     return "buy" if side is Side.BUY else "sell"
 
 
-def trade_out(trade: PublicTrade, fmt: PriceFormat, parties: tuple[int, int] | None) -> TradeOut:
+def trade_fields(trade: PublicTrade, fmt: PriceFormat, parties: tuple[int, int] | None) -> Fields:
     """``parties`` is ``(buyer, seller)`` from the observer's ledger (see counterparties.py)."""
     buyer, seller = (None, None) if parties is None else parties
-    return TradeOut(
-        trade_id=trade.trade_id,
-        time_seconds=to_seconds(trade.time),
-        price=fmt.price(trade.price),
-        price_ticks=trade.price,
-        quantity=trade.quantity,
-        aggressor_side="buy" if trade.aggressor_side is Side.BUY else "sell",
-        buyer=buyer,
-        seller=seller,
-    )
+    return {
+        "trade_id": trade.trade_id,
+        "time_seconds": to_seconds(trade.time),
+        "price": fmt.price(trade.price),
+        "price_ticks": trade.price,
+        "quantity": trade.quantity,
+        "aggressor_side": side_name(trade.aggressor_side),
+        "buyer": buyer,
+        "seller": seller,
+    }
+
+
+def bar_fields(bar: Bar, fmt: PriceFormat) -> Fields:
+    return {
+        "start_seconds": to_seconds(bar.start),
+        "end_seconds": to_seconds(bar.end),
+        "open": fmt.price(bar.open),
+        "high": fmt.price(bar.high),
+        "low": fmt.price(bar.low),
+        "close": fmt.price(bar.close),
+        "volume": bar.volume,
+        "trade_count": bar.trade_count,
+        "vwap": fmt.fractional(bar.vwap),
+    }
 
 
 def bar_out(bar: Bar, fmt: PriceFormat) -> BarOut:
-    return BarOut(
-        start_seconds=to_seconds(bar.start),
-        end_seconds=to_seconds(bar.end),
-        open=fmt.price(bar.open),
-        high=fmt.price(bar.high),
-        low=fmt.price(bar.low),
-        close=fmt.price(bar.close),
-        volume=bar.volume,
-        trade_count=bar.trade_count,
-        vwap=fmt.fractional(bar.vwap),
-    )
+    return BarOut.model_validate(bar_fields(bar, fmt))
 
 
-def _market_fields(
+def _statistics_fields(
     symbol: str, stats: MarketStatistics, fmt: PriceFormat, fundamental: float | None
-) -> dict[str, float | int | str | None]:
+) -> Fields:
     reference = fmt.price(stats.reference_price)
     last = fmt.maybe_price(stats.last_price)
     change = None if last is None else round(last - reference, fmt.places)
@@ -108,20 +118,25 @@ def _market_fields(
     }
 
 
+def market_fields(
+    exchange: Exchange, instrument: int, fmt: PriceFormat, fundamental: float | None = None
+) -> Fields:
+    """``fundamental`` is the environment's hidden value, in currency (None: no environment)."""
+    symbol = exchange.instrument(instrument).symbol
+    return _statistics_fields(symbol, exchange.statistics(instrument), fmt, fundamental)
+
+
 def market_out(
     exchange: Exchange, instrument: int, fmt: PriceFormat, fundamental: float | None = None
 ) -> MarketOut:
-    """``fundamental`` is the environment's hidden value, in currency (None: no environment)."""
-    symbol = exchange.instrument(instrument).symbol
-    fields = _market_fields(symbol, exchange.statistics(instrument), fmt, fundamental)
-    return MarketOut.model_validate(fields)
+    return MarketOut.model_validate(market_fields(exchange, instrument, fmt, fundamental))
 
 
 def market_detail_out(
     exchange: Exchange, instrument: int, fmt: PriceFormat, fundamental: float | None = None
 ) -> MarketDetailOut:
     stats = exchange.statistics(instrument)
-    fields = _market_fields(exchange.instrument(instrument).symbol, stats, fmt, fundamental)
+    fields = _statistics_fields(exchange.instrument(instrument).symbol, stats, fmt, fundamental)
     fields.update(
         bid_depth=stats.bid_depth,
         ask_depth=stats.ask_depth,
@@ -131,37 +146,44 @@ def market_detail_out(
     return MarketDetailOut.model_validate(fields)
 
 
-def book_out(
+def book_fields(
     exchange: Exchange, instrument: int, depth: int, fmt: PriceFormat, now: int
-) -> OrderBookOut:
+) -> Fields:
     snapshot = exchange.book_snapshot(instrument, depth)
 
-    def levels(side: Sequence[LevelView]) -> list[LevelOut]:
+    def levels(side: Sequence[LevelView]) -> list[Fields]:
         out = []
         cumulative = 0
         for level in side:  # Best first.
-            cumulative += level.quantity
+            price, quantity = level.price, level.quantity
+            cumulative += quantity
             out.append(
-                LevelOut(
-                    price=fmt.price(level.price),
-                    price_ticks=level.price,
-                    quantity=level.quantity,
-                    orders=level.order_count,
-                    cumulative_quantity=cumulative,
-                )
+                {
+                    "price": fmt.price(price),
+                    "price_ticks": price,
+                    "quantity": quantity,
+                    "orders": level.order_count,
+                    "cumulative_quantity": cumulative,
+                }
             )
         return out
 
-    return OrderBookOut(
-        symbol=exchange.instrument(instrument).symbol,
-        time_seconds=to_seconds(now),
-        bids=levels(snapshot.bids),
-        asks=levels(snapshot.asks),
-        best_bid=fmt.maybe_price(exchange.best_bid(instrument)),
-        best_ask=fmt.maybe_price(exchange.best_ask(instrument)),
-        midprice=fmt.fractional(exchange.midprice(instrument)),
-        spread=fmt.maybe_price(exchange.spread(instrument)),
-    )
+    return {
+        "symbol": exchange.instrument(instrument).symbol,
+        "time_seconds": to_seconds(now),
+        "bids": levels(snapshot.bids),
+        "asks": levels(snapshot.asks),
+        "best_bid": fmt.maybe_price(exchange.best_bid(instrument)),
+        "best_ask": fmt.maybe_price(exchange.best_ask(instrument)),
+        "midprice": fmt.fractional(exchange.midprice(instrument)),
+        "spread": fmt.maybe_price(exchange.spread(instrument)),
+    }
+
+
+def book_out(
+    exchange: Exchange, instrument: int, depth: int, fmt: PriceFormat, now: int
+) -> OrderBookOut:
+    return OrderBookOut.model_validate(book_fields(exchange, instrument, depth, fmt, now))
 
 
 def open_order_out(order: Order, symbol: str, fmt: PriceFormat) -> OpenOrderOut:
