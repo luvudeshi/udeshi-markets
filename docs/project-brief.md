@@ -639,6 +639,8 @@ The user's later messages, verbatim, in order:
    save it all and whatnot so that i can use / compact afterward without you losing anything."
 10. "Start Phase 5"
 11. "Start Phase 6"
+12. "make it much better, faster, better features, make \it feel better, and update the repo
+    accordingly so pushing/committing frequently as you work."
 
 What these add to the brief:
 * **Speed matters.** The user does not want to wait on long background reviews. Fix findings as
