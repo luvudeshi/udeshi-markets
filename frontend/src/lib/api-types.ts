@@ -413,6 +413,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Orders
+         * @description Your resting orders in every market, oldest first.
+         */
+        get: operations["list_orders_api_orders_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel All Orders
+         * @description Cancels your resting orders. The answer lists those it cancelled: none is not an error.
+         */
+        delete: operations["cancel_all_orders_api_orders_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portfolio": {
         parameters: {
             query?: never;
@@ -3004,6 +3028,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewsOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_orders_api_orders_get: {
+        parameters: {
+            query?: {
+                /** @description Only this market. Default: all of them. */
+                symbol?: string | null;
+                /** @description Defaults to the active (most recently created) simulation. */
+                simulation_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenOrderOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_all_orders_api_orders_delete: {
+        parameters: {
+            query?: {
+                /** @description Only this market. Default: all of them. */
+                symbol?: string | null;
+                /** @description Defaults to the active (most recently created) simulation. */
+                simulation_id?: string | null;
+            };
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelOut"][];
                 };
             };
             /** @description Validation Error */

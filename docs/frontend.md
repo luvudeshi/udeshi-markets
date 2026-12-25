@@ -19,7 +19,7 @@ allows `http://localhost:3000` and `http://127.0.0.1:3000`).
 
 | Route | Contents |
 | --- | --- |
-| `/` | The start screen for a visitor without a market ([The way in](#the-way-in)), else the terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
+| `/` | The start screen for a visitor without a market ([The way in](#the-way-in)), else the terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape, order entry or portfolio. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
 | `/experiments` | The experiment dashboard: create experiments (with sweeps), follow their progress, inspect each metric's distribution per sweep point, and compare two points with Welch's t-test. |
 
 ![The terminal](images/terminal.png)
@@ -31,10 +31,10 @@ The terminal fits the window, and each panel scrolls on its own. Only a window t
 
 | Width | Layout |
 | --- | --- |
-| Below 768 px | Symbol chips, the chart, then one panel at a time behind the tabs Book / Tape / Trade / Agents / News. Speed, step, new simulation and the way to the experiments move into the menu, which opens as a sheet. |
-| 768–1023 px | Symbol chips; chart and book side by side; under them one of Agents / News / Markets, and the tape or the ticket. |
-| 1024–1759 px | Three columns: markets and news, chart and leaderboard, book and (in tabs) tape or ticket. |
-| From 1760 px | The tape gets a fourth column, and the ticket stays in view under the book. |
+| Below 768 px | Symbol chips, the chart, then one panel at a time behind the tabs Book / Tape / Trade / Portfolio / Agents / News. Speed, step, new simulation and the way to the experiments move into the menu, which opens as a sheet. |
+| 768–1023 px | Symbol chips; chart and book side by side; under them one of Agents / News / Markets, and one of the tape, the ticket and the portfolio. |
+| 1024–1759 px | Three columns: markets and news, chart and leaderboard, book and (in tabs) tape, ticket or portfolio. |
+| From 1760 px | The tape gets a fourth column, and the ticket (or the portfolio) stays in view under the book. |
 
 `components/shell/view-store.ts` holds which panels are in front. `useView.getState().show("trade")`
 brings the ticket forward on any layout. CSS decides what is visible, so the server's first
@@ -104,15 +104,52 @@ control for it, and never to someone who only watches.
 | --- | --- | --- |
 | Top bar | `components/controls/` | One main button (start, pause, resume or reset, whichever the state calls for), step, simulated clock, state, and speed, with the run's progress along the bar's lower edge. The menu holds the picker, the start screen, sharing, the tour, reset, stop and delete. The configuration dialog starts from the defaults or a preset, and has run settings, agent counts, market environment and the ACME/NOVA pair. |
 | Markets | `components/overview/` | Last price, change from the reference price, volume and volatility per hour for every symbol (selecting one points the other panels at it), the selected market's quote and session, and the totals of agents, trades and volume. |
-| Chart | `components/chart/` | Candles at 1 s to 5 m (5 s by default; only intervals the backend can aggregate to), the last one still forming, a volume pane, every recent trade as a dot at its exact time and price (at 1 s and 5 s), news markers, and the hidden fundamental value as a dashed line. All times are simulated. |
-| Order book | `components/book/` | Best bid, ask, mid and spread; the ladder (price, quantity, orders, cumulative quantity) with depth bars; a depth chart. |
-| Trade tape | `components/tape/` | The latest executions across all markets (or the selected one): time, asset, price, quantity, buyer and seller, coloured by aggressor. |
-| Order entry | `components/ticket/` | Limit and market orders as the API user (participant 1,000,000): the exchange's answer with every fill, and the user's resting orders with cancel buttons. |
+| Chart | `components/chart/` | Candles at 1 s to 5 m (5 s by default; only intervals the backend can aggregate to), the last one still forming, a volume pane, every recent trade as a dot at its exact time and price (at 1 s and 5 s), news markers, and the hidden fundamental value as a dashed line. The visitor's own trades are amber-edged triangles at every interval, and a dotted amber line marks the average price of what they hold. All times are simulated. |
+| Order book | `components/book/` | Best bid, ask, mid and spread; the ladder (price, quantity, orders, cumulative quantity) with depth bars; a depth chart. With a finger the two sides stand next to each other, in rows of 44 px. Pressing a level [trades at it](#trading-by-hand), and the visitor's own orders are marked with their quantity. |
+| Trade tape | `components/tape/` | The latest executions across all markets (or the selected one): time, asset, price, quantity, buyer and seller, coloured by aggressor. The visitor's own have an amber edge. |
+| Order entry | `components/ticket/` | Limit and market orders as the API user (participant 1,000,000): the position in the selected market with a Flatten button, the order, what became of it in words, and the user's resting orders in every market with cancel buttons. |
+| Portfolio | `components/account/` | Total, realized and unrealized P&L, equity and cash, the position in every market traded, and the user's fills. |
 | News | `components/news/` | Published news, newest first, with sentiment and log impact. |
-| Leaderboard | `components/leaderboard/` | Every participant's P&L, return, inventory, trades and Sharpe ratio, sortable and filterable by strategy; a row opens the participant's detail (positions, open and recent orders, activity, strategy measures). |
+| Leaderboard | `components/leaderboard/` | Every participant's P&L, return, inventory, trades and Sharpe ratio, sortable and filterable by strategy. The visitor's own row stays on top with its rank; the environment has none. A row opens the participant's detail (positions, open and recent orders, activity, strategy measures). |
 | Experiments | `components/experiments/` | The form (with a sweep editor), the list with progress, the selected experiment's distribution chart (per sweep point: p05–p95 box, min–max whiskers, median, mean with its 95% interval, and every run as a dot), its points and summary tables, and a Welch comparison of any two points, with CSV downloads. |
 
 ![The experiment dashboard](images/experiments.png)
+
+## Trading by hand
+
+* **From the book to the ticket.** Pressing an ask fills in the ticket to buy at that price, and
+  pressing a bid to sell at it: a limit order, with the quantity already there. The level gets an
+  amber frame, the ticket comes forward, and with a mouse or a keyboard the quantity has the
+  focus, so Enter sends. There is one draft per market (`ticket-store.ts`), kept while other tabs
+  and markets are looked at. A price left empty follows the best one on the other side; the button
+  says which price it would send.
+* **A press gets the price it was made on.** At 10x in the liquid preset, sampled every 0.1 s for
+  10 s, each of the three best rows showed another price in 78 or 79 of the 94 samples. So:
+  * rows are slots that stay where they are, and what they show changes;
+  * the side the pointer is over holds its prices until 0.8 s after the pointer last moved
+    (`useHeldBook.ts`): each row keeps its price, with a dash once nothing is left there. The
+    other side and the best prices in the middle stay live;
+  * what counts is the price in the row when the button went down. It stays there until the
+    button is let go, and a press dragged out of the book is none.
+* **One-click trading** sends at once what would otherwise fill in the ticket. It is off at every
+  visit. While it is on, the book has an amber bar that says so, with the quantity. Where the
+  levels on screen may be old (another market was just selected, or the stream is lost), a press
+  only fills in the ticket.
+* **Orders show at once** (`trading.ts`): as "Sending" in the list and as an outline in the book,
+  then as the exchange answered. The same order is not sent again while it is under way or within
+  0.4 s of the last press (a double click, Enter held down). A different one is, meanwhile.
+* **What happened is said in words** (`outcome.ts`): "Bought 40 of 100 ACME at 103.10 to 103.14,
+  60 cancelled", and why. That is under the button, or in a toast where that place is not in
+  sight. It keeps up with an order left in the book as that trades or is cancelled, and a reset
+  clears it. Resting orders that trade later are announced in a toast.
+* **The account is not polled** (`account-store.ts`). The stream says when to fetch it: a trade
+  with the user's id in it, or a change in their row of the leaderboard (at most once a second).
+  Trades and orders fetch everything; a move of the marks fetches the portfolio, and only while
+  the strip or the panel is on screen. One request is under way at a time, and one asked for
+  before the exchange's latest answer cannot undo it.
+
+Other code can call `sendOrder`, `flatten`, `cancelOrder`, `cancelAll` (`trading.ts`), and
+`useTicket.getState().edit(key, …)`.
 
 ## Data flow
 
@@ -187,7 +224,6 @@ flowchart LR
   (`src/lib/hooks.ts`). Examples:
   * live analytics;
   * an agent's detail;
-  * the API user's open orders;
   * experiments.
 
   Its semantics:
@@ -205,6 +241,8 @@ flowchart LR
   simulation runs, and panels then poll. Otherwise it is a value that changes whenever what
   the REST endpoints report can have changed: a snapshot, a step that moved the clock, or a
   trade that did not (a manual order while paused). Panels use it as their poll's version.
+* **The user's own account** follows the stream, not a timer: see
+  [Trading by hand](#trading-by-hand).
 
 ## Display only
 
@@ -220,10 +258,12 @@ derived number, the backend provides it:
 | Buyer and seller on the tape | `buyer` / `seller` on every trade, the API's observer tape |
 | A news item's effect | `change_percent` on every news item ((e^impact − 1) × 100, next to the log `impact`) |
 | P&L, return, inventory, Sharpe | the `agents` message (`AgentOut`) |
+| The user's positions, average prices and P&L | `GET /api/portfolio` |
 | Experiment means, intervals, quantiles, t-tests | `GET /api/experiments/{id}` and `/compare` |
 
 What the frontend does do: format numbers, sort and filter rows, count rows (active agents),
-and map values to pixels (bar widths, chart coordinates, the jitter of dots in a distribution
+add up the shares of one's own orders at a price, move a typed price along the tick grid, and map
+values to pixels (bar widths, chart coordinates, the jitter of dots in a distribution
 plot).
 
 ## Performance
@@ -267,8 +307,8 @@ size is what is left to cut.
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, the address, the visitor's markets and their control keys, opening and replaying markets, where the tour's cards go, formatting, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
-| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `start.spec.ts` covers the way in: every landing, a server that is asleep or restarted, warm-up, and markets that are gone or finished. `owned.spec.ts` does the same with control keys on, and `tour.spec.ts` walks the tour with a keyboard and on a phone. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
+| Units | Vitest (`npm test`) | The stream decoder against a recording of the server in both formats, the reducer (snapshot replacement, merged changes, caps, unknown symbols), the bars held (gaps, late answers, caps) and what the chart draws of them, the connection (batching, urgent messages, focus, pausing, backoff, final close codes, deleted simulations, `stop()`), the shared and early requests, the address, the visitor's markets and their control keys, opening and replaying markets, where the tour's cards go, the draft, the outcomes in words, double presses and orders under way, the account that follows the stream, the rows that hold their prices, formatting, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
+| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `start.spec.ts` covers the way in: every landing, a server that is asleep or restarted, warm-up, and markets that are gone or finished. `owned.spec.ts` does the same with control keys on, and `tour.spec.ts` walks the tour with a keyboard and on a phone. `trading.spec.ts` trades by hand: from the book to the ticket to the exchange, by mouse, keyboard and touch, with slow and refused answers. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
 | Static | ESLint (Next's core-web-vitals and TypeScript rules, no warnings), `tsc --strict` with `noUncheckedIndexedAccess`, Prettier | |
 
 Playwright's configuration (`frontend/playwright.config.ts`) starts the API with `uv run` from
@@ -343,13 +383,17 @@ about 0.1 s later (the cause was not isolated). What shift is left comes from th
 book and the tape moving with the market, not from the page loading, so it grows with the speed:
 0.55 at 5x with 51 agents.
 
+The book's rows have since become fixed slots, which do not shift. At 10x in the liquid preset
+(1440 x 900, the ticket in front, 20 s, two pairs of runs), layout shift fell from 0.015–0.018 a
+second to 0.006. The main thread, at a 4x slower CPU, was as busy as before within the noise of
+the machine (49–71% before, 47–64% after).
+
 ## Limitations
 
 * **A symbol selected for the first time shows only its best prices in the book**, and no levels,
   until the server's answer to the change of focus arrives, one round trip later.
-* **Polling where the stream has nothing.** Analytics, the market totals, open orders, agent
-  details and experiments are polled over REST (every 1–5 s while something changes), not
-  pushed.
+* **Polling where the stream has nothing.** Analytics, the market totals, agent details
+  and experiments are polled over REST (every 1–5 s while something changes), not pushed.
 * **Live analytics get dearer as a run grows.** The backend recomputes them over the whole
   run on every request: about 35 ms at 30 simulated minutes, 200 ms at 2 hours. Polling every
   5 s keeps that small at the default length. Incremental analytics are Phase 6 work.

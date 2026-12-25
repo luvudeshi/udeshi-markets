@@ -20,7 +20,15 @@ import { useTerminal } from "@/lib/stream/store";
 import type { AgentOut, Strategy } from "@/lib/types";
 
 import { AgentDrawer } from "./AgentDrawer";
-import { DEFAULT_ORDER, nextOrder, sortAgents, type SortKey, type SortOrder } from "./sort";
+import {
+  DEFAULT_ORDER,
+  nextOrder,
+  pinned,
+  ranks,
+  sortAgents,
+  type SortKey,
+  type SortOrder,
+} from "./sort";
 
 const TRADING: readonly Strategy[] = ["market_maker", "random", "momentum", "fundamental", "pairs"];
 type Filter = "all" | Strategy;
@@ -46,7 +54,8 @@ function inventory(agent: AgentOut, symbols: readonly string[]): string {
 
 /**
  * Every participant's standing, as the backend values it at the current marks, sortable by
- * performance. Selecting a row opens the participant's detail.
+ * performance. The visitor's own row stays on top, with its rank. Selecting a row opens the
+ * participant's detail.
  */
 export function Leaderboard({ className = "" }: { className?: string }) {
   const simulationId = useTerminal((state) => state.simulationId);
@@ -61,14 +70,13 @@ export function Leaderboard({ className = "" }: { className?: string }) {
     [agents],
   );
   const activeFilter: Filter = filter !== "all" && present.includes(filter) ? filter : "all";
-  const rows = useMemo(
-    () =>
-      sortAgents(
-        activeFilter === "all" ? agents : agents.filter((a) => a.strategy === activeFilter),
-        order,
-      ),
-    [agents, activeFilter, order],
-  );
+  const [rows, rankOf] = useMemo(() => {
+    const sorted = sortAgents(
+      activeFilter === "all" ? agents : agents.filter((a) => a.strategy === activeFilter),
+      order,
+    );
+    return [pinned(sorted), ranks(sorted)];
+  }, [agents, activeFilter, order]);
 
   // One Tab stop, then the arrows: 28 rows are not 28 stops.
   const roving = useRoving({ keys: rows.map((agent) => agent.id), orientation: "vertical" });
@@ -163,7 +171,7 @@ export function Leaderboard({ className = "" }: { className?: string }) {
             </tr>
           </thead>
           <tbody {...roving.group}>
-            {rows.map((agent, index) => {
+            {rows.map((agent) => {
               const you = agent.strategy === "manual";
               return (
                 <tr
@@ -175,12 +183,17 @@ export function Leaderboard({ className = "" }: { className?: string }) {
                     simulationId !== null && setOpen({ simulationId, agentId: agent.id })
                   }
                   onKeyDown={(event) => onKey(event, agent.id)}
-                  // Clear of the sticky header when the arrow keys scroll it into view.
-                  className={`h-(--row-tap) scroll-mt-6 cursor-pointer touch:scroll-mt-11 border-b border-line/40 hover:bg-hover ${
-                    you ? "bg-raised shadow-[inset_2px_0_0_var(--color-accent)]" : ""
+                  // Clear of the sticky header when the arrow keys scroll it into view,
+                  // and of the visitor's own, which stays under it.
+                  className={`h-(--row-tap) cursor-pointer border-b border-line/40 hover:bg-hover ${
+                    you
+                      ? "sticky top-6 z-10 bg-raised shadow-[inset_2px_0_0_var(--color-accent),0_1px_0_var(--color-line-strong)] touch:top-11"
+                      : "scroll-mt-[calc(1.5rem+var(--row-tap))] touch:scroll-mt-22"
                   }`}
                 >
-                  <td className="num pr-2 pl-2.5 text-right text-faint">{index + 1}</td>
+                  <td className="num pr-2 pl-2.5 text-right text-faint">
+                    {rankOf.get(agent.id) ?? ""}
+                  </td>
                   <td className={`num px-2 font-medium ${you ? "text-accent" : "text-text"}`}>
                     {participantTag(agent)}
                   </td>

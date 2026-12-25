@@ -1,18 +1,19 @@
 /**
  * Which panels are in front where they do not all fit. A phone shows one at a time under the
- * chart; a tablet shows one of agents, news and markets, and one of tape and ticket; a desktop
- * shows everything, with the tape and the ticket sharing a panel until there is room for a fourth column.
+ * chart; a tablet shows one of agents, news and markets, and one of tape, ticket and portfolio; a
+ * desktop shows everything, with those three sharing a panel until there is room for a fourth
+ * column, which takes the tape.
  */
 import { create } from "zustand";
 
-export type View = "book" | "tape" | "trade" | "agents" | "news" | "markets";
-export type ExecutionView = Extract<View, "tape" | "trade">;
+export type View = "book" | "tape" | "trade" | "portfolio" | "agents" | "news" | "markets";
+export type ExecutionView = Extract<View, "tape" | "trade" | "portfolio">;
 export type SideView = Extract<View, "agents" | "news" | "markets">;
 
 interface ViewStore {
   /** The panel a phone shows. */
   view: View;
-  /** The tape or the ticket, where they share a panel. */
+  /** The tape, the ticket or the portfolio, where they share a panel. */
   execution: ExecutionView;
   /** The panel a tablet shows beside the tape. */
   side: SideView;
@@ -25,7 +26,7 @@ export const useView = create<ViewStore>()((set) => ({
   execution: "tape",
   side: "agents",
   show: (view) => {
-    if (view === "tape" || view === "trade") set({ view, execution: view });
+    if (view === "tape" || view === "trade" || view === "portfolio") set({ view, execution: view });
     else if (view === "book") set({ view });
     else set({ view, side: view });
   },

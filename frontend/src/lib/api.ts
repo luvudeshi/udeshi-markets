@@ -5,6 +5,7 @@
 import { controlKey, keepOwned } from "./ownership";
 import type { StreamFocus } from "./stream/connection";
 import type {
+  AccountFillOut,
   AgentDetailOut,
   AgentOut,
   AnalyticsOut,
@@ -24,6 +25,7 @@ import type {
   OrderIn,
   OrderOut,
   PresetOut,
+  PortfolioOut,
   RunOut,
   SimulationCreate,
   SimulationCreatedOut,
@@ -111,9 +113,16 @@ export interface Api {
     intervalSeconds: number,
     options: HistoryOptions,
   ): Promise<BarOut[]>;
-  myOrders(simulationId: string, symbol: string): Promise<OpenOrderOut[]>;
   submitOrder(simulationId: string, symbol: string, order: OrderIn): Promise<OrderOut>;
   cancelOrder(simulationId: string, symbol: string, orderId: number): Promise<CancelOut>;
+  /** Closes the API user's position with a market order for all of it. */
+  flatten(simulationId: string, symbol: string): Promise<OrderOut>;
+
+  /** The API user's own account: resting orders and fills (newest first) in every market. */
+  portfolio(simulationId: string): Promise<PortfolioOut>;
+  fills(simulationId: string, limit: number): Promise<AccountFillOut[]>;
+  openOrders(simulationId: string): Promise<OpenOrderOut[]>;
+  cancelAllOrders(simulationId: string): Promise<CancelOut[]>;
 
   agents(simulationId: string): Promise<AgentOut[]>;
   agent(simulationId: string, agentId: number): Promise<AgentDetailOut>;
@@ -212,11 +221,17 @@ export function createApi(baseUrl: string): Api {
         after_seconds: after,
         current: "true", // With the bar still forming, as the stream has it.
       }),
-    myOrders: (simulationId, symbol) => get(`${symbolPath(symbol)}/orders`, sim(simulationId)),
     submitOrder: (simulationId, symbol, order) =>
       post(`${symbolPath(symbol)}/orders`, order, sim(simulationId)),
     cancelOrder: (simulationId, symbol, orderId) =>
       del(`${symbolPath(symbol)}/orders/${orderId}`, sim(simulationId)),
+    flatten: (simulationId, symbol) =>
+      post(`${symbolPath(symbol)}/flatten`, undefined, sim(simulationId)),
+
+    portfolio: (simulationId) => get("/api/portfolio", sim(simulationId)),
+    fills: (simulationId, limit) => get("/api/fills", { ...sim(simulationId), limit }),
+    openOrders: (simulationId) => get("/api/orders", sim(simulationId)),
+    cancelAllOrders: (simulationId) => del("/api/orders", sim(simulationId)),
 
     agents: (simulationId) => get("/api/agents", sim(simulationId)),
     agent: (simulationId, agentId) => get(`/api/agents/${agentId}`, sim(simulationId)),

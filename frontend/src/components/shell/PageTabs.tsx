@@ -9,6 +9,7 @@ const PHONE_TABS: readonly { id: View; label: string }[] = [
   { id: "book", label: "Book" },
   { id: "tape", label: "Tape" },
   { id: "trade", label: "Trade" },
+  { id: "portfolio", label: "Portfolio" },
   { id: "agents", label: "Agents" },
   { id: "news", label: "News" },
 ];

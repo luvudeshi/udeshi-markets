@@ -30,6 +30,9 @@ export type OrderIn = Schemas["OrderIn"];
 export type OrderOut = Schemas["OrderOut"];
 export type OpenOrderOut = Schemas["OpenOrderOut"];
 export type CancelOut = Schemas["CancelOut"];
+export type AccountFillOut = Schemas["AccountFillOut"];
+export type PortfolioOut = Schemas["PortfolioOut"];
+export type PortfolioPositionOut = Schemas["PortfolioPositionOut"];
 
 export type AgentOut = Schemas["AgentOut"];
 export type AgentDetailOut = Schemas["AgentDetailOut"];

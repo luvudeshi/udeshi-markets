@@ -1,17 +1,62 @@
 "use client";
 
+import { useCallback, useState } from "react";
+
+import { OneClickToggle } from "@/components/ticket/OneClickToggle";
+import { draftKey, draftOf, parseQuantity, useTicket } from "@/components/ticket/ticket-store";
+import { pickLevel } from "@/components/ticket/trading";
 import { Panel } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
-import { decimalsOf, fmtSimTime } from "@/lib/format";
-import { useSelectedMarket } from "@/lib/stream/store";
+import { useApi } from "@/lib/api-context";
+import { decimalsOf, fmtInt, fmtSimTime } from "@/lib/format";
+import { useSelectedMarket, useTerminal } from "@/lib/stream/store";
 
 import { BookLadder } from "./BookLadder";
 import { DepthChart } from "./DepthChart";
+import type { BookSide } from "./holding";
+
+/** Over the ladder while a press in it sends an order: that must be impossible to miss. */
+function OneClickBanner({ symbol }: { symbol: string }) {
+  const simulationId = useTerminal((state) => state.simulationId);
+  const quantity = useTicket((state) =>
+    parseQuantity(draftOf(state, draftKey(simulationId ?? "", symbol)).quantity),
+  );
+  return (
+    <div
+      role="status"
+      data-testid="one-click-banner"
+      className="flex min-h-7 shrink-0 items-center justify-between gap-2 bg-accent py-0.5 pr-1 pl-2.5 font-medium text-bg"
+    >
+      <span>
+        {quantity === null
+          ? "One-click is on, but the ticket has no quantity"
+          : `One-click is on: a press sends ${fmtInt(quantity)}`}
+      </span>
+      <button
+        type="button"
+        className="h-5.5 rounded-[2px] border border-bg/50 px-1.5 text-2xs hover:bg-bg/15 focus-visible:outline-bg touch:h-11 touch:px-3 touch:text-data"
+        onClick={() => useTicket.getState().setOneClick(false)}
+      >
+        Turn off
+      </button>
+    </div>
+  );
+}
 
 /** The selected market's live order book: best prices, the ladder and a depth chart, all as
- * the backend streamed them. */
+ * the backend streamed them. A level pressed becomes an order. */
 export function OrderBook({ className = "" }: { className?: string }) {
+  const api = useApi();
   const selected = useSelectedMarket();
+  const oneClick = useTicket((state) => state.oneClick);
+  const [holding, setHolding] = useState(false);
+  const symbol = selected?.symbol;
+  const pick = useCallback(
+    (side: BookSide, price: number) => {
+      if (symbol !== undefined) pickLevel(api, symbol, side === "ask" ? "buy" : "sell", price);
+    },
+    [api, symbol],
+  );
   if (selected === undefined) {
     return (
       <Panel
@@ -33,13 +78,30 @@ export function OrderBook({ className = "" }: { className?: string }) {
       testId="orderbook"
       headerClassName="max-md:hidden"
       actions={
-        <span className="num text-2xs text-faint" title="Simulated time of this book">
-          {fmtSimTime(book.time_seconds, true)}
-        </span>
+        <>
+          <span
+            className="num mr-1 text-2xs text-faint"
+            title={
+              holding
+                ? "The rows keep their prices while you aim, so that you get the one you press"
+                : "Simulated time of this book"
+            }
+          >
+            {holding ? "holding still" : fmtSimTime(book.time_seconds, true)}
+          </span>
+          <OneClickToggle />
+        </>
       }
     >
       <div className="flex h-full min-h-0 flex-col">
-        <BookLadder key={book.symbol} book={book} decimals={decimals} />
+        {oneClick && <OneClickBanner symbol={book.symbol} />}
+        <BookLadder
+          key={book.symbol}
+          book={book}
+          decimals={decimals}
+          onPick={pick}
+          onAim={setHolding}
+        />
         <DepthChart book={book} decimals={decimals} />
       </div>
     </Panel>

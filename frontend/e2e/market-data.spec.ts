@@ -16,6 +16,7 @@ import type {
   SimulationOut,
   TradeOut,
 } from "../src/lib/types";
+import { MANUAL_TRADER_ID } from "../src/lib/types";
 import { getJson, steppedMarket, latestMarket } from "./api";
 
 const SYMBOLS = ["ACME", "NOVA", "QUANT", "ORBIT", "VECTOR"];
@@ -138,10 +139,14 @@ test("the leaderboard sorts by P&L in both directions", async ({ page, request }
   const simulation = await steppedMarket(request);
   await page.goto(latestMarket());
   const agents = await getJson<AgentOut[]>(request, `/api/agents?simulation_id=${simulation.id}`);
-  const byPnl = (sign: 1 | -1) =>
-    [...agents]
+  // The visitor's own row stays on top, whatever the order.
+  const byPnl = (sign: 1 | -1) => [
+    MANUAL_TRADER_ID,
+    ...agents
+      .filter((agent) => agent.id !== MANUAL_TRADER_ID)
       .sort((a, b) => sign * (a.total_pnl - b.total_pnl) || a.id - b.id)
-      .map((agent) => agent.id);
+      .map((agent) => agent.id),
+  ];
   // Some P&L is nonzero, so the order is a real test.
   expect(agents.some((agent) => agent.total_pnl !== 0)).toBe(true);
 
@@ -149,10 +154,8 @@ test("the leaderboard sorts by P&L in both directions", async ({ page, request }
   const header = page.getByRole("columnheader", { name: /P&L/ });
   await expect(header).toHaveAttribute("aria-sort", "descending");
   expect(await leaderboardIds(page)).toEqual(byPnl(-1));
-  const top = agents.find((agent) => agent.id === byPnl(-1)[0]);
-  await expect(page.getByTestId("leaderboard-pnl").first()).toHaveText(
-    fmtSigned(top?.total_pnl, 2),
-  );
+  const top = agents.find((agent) => agent.id === byPnl(-1)[1]);
+  await expect(page.getByTestId("leaderboard-pnl").nth(1)).toHaveText(fmtSigned(top?.total_pnl, 2));
 
   await page.getByTestId("sort-pnl").click();
   await expect(header).toHaveAttribute("aria-sort", "ascending");

@@ -1,22 +1,18 @@
 "use client";
 
-import type {
-  ComponentPropsWithRef,
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
-} from "react";
+import type { ComponentPropsWithRef, ReactNode, SelectHTMLAttributes } from "react";
 
 import { useRoving } from "./roving";
 
 type Tone = "default" | "primary" | "bid" | "ask" | "ghost";
 
-/** "primary" is solid, and meant for the one action a view is about. */
+/** "primary" is solid, and meant for the one action a view is about. (Red text on a stronger red
+ * than this one's under the pointer would be under 4.5:1.) */
 const TONES: Record<Tone, string> = {
   default: "border-line-strong bg-raised text-text hover:bg-hover",
   primary: "border-accent bg-accent text-bg hover:border-accent/85 hover:bg-accent/85",
-  bid: "border-bid/60 bg-bid-soft text-bid hover:bg-bid/25",
-  ask: "border-ask/60 bg-ask-soft text-ask hover:bg-ask/25",
+  bid: "border-bid/60 bg-bid-soft text-bid hover:border-bid hover:bg-bid/25",
+  ask: "border-ask/60 bg-ask-soft text-ask hover:border-ask hover:bg-ask/18",
   ghost: "border-transparent bg-transparent text-muted hover:bg-hover hover:text-text",
 };
 
@@ -104,7 +100,7 @@ export function Field({
 const INPUT =
   "num h-7 w-full min-w-0 rounded-[2px] border border-control bg-bg px-2 text-data text-text placeholder:text-faint focus:border-accent/70 focus:outline-none disabled:opacity-50 touch:h-11 touch:text-base";
 
-export function TextInput({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function TextInput({ className = "", ...props }: ComponentPropsWithRef<"input">) {
   return <input className={`${INPUT} ${className}`} {...props} />;
 }
 

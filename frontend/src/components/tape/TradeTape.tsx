@@ -132,8 +132,11 @@ export function TradeTape() {
                     data-testid="tape-row"
                     data-trade-id={trade.trade_id}
                     data-symbol={symbol}
+                    data-mine={buyer.you || seller.you || undefined}
                     className={`animate-enter h-(--row) border-b border-line/40 ${
-                      buyer.you || seller.you ? "bg-accent-soft" : "hover:bg-hover"
+                      buyer.you || seller.you
+                        ? "bg-accent-soft shadow-[inset_2px_0_0_var(--color-accent)]"
+                        : "hover:bg-hover"
                     }`}
                   >
                     <td className="num pr-1 pl-2.5 text-muted">

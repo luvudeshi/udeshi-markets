@@ -15,6 +15,7 @@ import {
 import { fmtSimTime } from "@/lib/format";
 
 export const PALETTE = {
+  bg: "#07090c",
   panel: "#0b0e12",
   line: "#1a2028",
   lineStrong: "#262e38",

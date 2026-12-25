@@ -556,16 +556,34 @@ class LiveSession:
             order_id=order_id, symbol=symbol, cancelled_quantity=report.cancelled_quantity
         )
 
-    def open_orders(self, symbol: str) -> list[OpenOrderOut]:
-        instrument = self.instrument(symbol)
+    def cancel_all(self, symbol: str | None) -> list[CancelOut]:
+        """Cancels the API user's resting orders, in one market or in all of them."""
+        cancelled = []
+        for order in self.open_orders(symbol):
+            instrument = self.instrument(order.symbol)
+            report = self._simulation.cancel_now(MANUAL_TRADER_ID, instrument, order.order_id)
+            cancelled.append(
+                CancelOut(
+                    order_id=order.order_id,
+                    symbol=order.symbol,
+                    cancelled_quantity=report.cancelled_quantity,
+                )
+            )
+        self.publish_changes()
+        return cancelled
+
+    def open_orders(self, symbol: str | None = None) -> list[OpenOrderOut]:
+        """The API user's resting orders, oldest first: in one market or, without one, in all."""
+        only = None if symbol is None else self.instrument(symbol)
         exchange = self._simulation.exchange
+        symbols = self.config.symbols
         orders = []
-        for order_id, order_instrument in sorted(self._trader.open_orders.items()):
-            if order_instrument != instrument:
+        for order_id, instrument in sorted(self._trader.open_orders.items()):
+            if only is not None and instrument != only:
                 continue
             order = exchange.order(instrument, order_id)
             if order is not None and order.owner == MANUAL_TRADER_ID:
-                orders.append(open_order_out(order, symbol, self.formats[instrument]))
+                orders.append(open_order_out(order, symbols[instrument], self.formats[instrument]))
         return orders
 
     def fills(self, limit: int) -> list[AccountFillOut]:

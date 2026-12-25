@@ -37,6 +37,19 @@ export function sortAgents(agents: readonly AgentOut[], order: SortOrder): Agent
   });
 }
 
+/** Each participant's place in ``sorted``, counting from 1. The market's environment has none: it
+ * is not trying to win. */
+export function ranks(sorted: readonly AgentOut[]): ReadonlyMap<number, number> {
+  const ranked = sorted.filter((agent) => agent.strategy !== "environment");
+  return new Map(ranked.map((agent, index) => [agent.id, index + 1]));
+}
+
+/** ``sorted`` with the visitor's own row first, wherever it stands. */
+export function pinned(sorted: readonly AgentOut[]): readonly AgentOut[] {
+  const you = sorted.find((agent) => agent.strategy === "manual");
+  return you === undefined ? sorted : [you, ...sorted.filter((agent) => agent !== you)];
+}
+
 /** Clicking the sorted column reverses it; another column starts descending (the agent
  * column, ascending). */
 export function nextOrder(current: SortOrder, key: SortKey): SortOrder {

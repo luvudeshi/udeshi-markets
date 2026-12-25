@@ -17,6 +17,7 @@ import {
 } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useAccount } from "@/components/account/account-store";
 import { Panel } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/controls";
 import { useFlash } from "@/components/ui/useFlash";
@@ -40,6 +41,7 @@ import type { BarOut, NewsOut } from "@/lib/types";
 import { BarDrawing } from "./drawing";
 import { barStartOf, countPlaced, withStreamedNews } from "./placement";
 import { chartOptions, PALETTE } from "./theme";
+import { OwnFills } from "./OwnFills";
 import { TradePrints } from "./TradePrints";
 import { useHistory } from "./useHistory";
 
@@ -63,9 +65,11 @@ interface ChartParts {
   candles: ISeriesApi<"Candlestick">;
   volume: ISeriesApi<"Histogram">;
   prints: TradePrints;
+  own: OwnFills;
   bars: BarDrawing;
   markers: ISeriesMarkersPluginApi<Time>;
   fundamental: IPriceLine | null;
+  average: IPriceLine | null;
 }
 
 interface PlacedNews {
@@ -200,12 +204,24 @@ export function PriceChart({ className = "" }: { className?: string }) {
     volumePane?.setStretchFactor(1);
     const prints = new TradePrints();
     candles.attachPrimitive(prints);
+    const own = new OwnFills();
+    candles.attachPrimitive(own);
     const markers = createSeriesMarkers(candles, []);
     const onMove = (param: MouseEventParams<Time>) =>
       setHovered(typeof param.time === "number" ? param.time : null);
     chart.subscribeCrosshairMove(onMove);
     const drawing = new BarDrawing();
-    parts.current = { chart, candles, volume, prints, bars: drawing, markers, fundamental: null };
+    parts.current = {
+      chart,
+      candles,
+      volume,
+      prints,
+      own,
+      bars: drawing,
+      markers,
+      fundamental: null,
+      average: null,
+    };
     framed.current = null;
     return () => {
       chart.unsubscribeCrosshairMove(onMove);
@@ -268,6 +284,44 @@ export function PriceChart({ className = "" }: { className?: string }) {
   useEffect(() => {
     parts.current?.prints.setData(trades ?? [], starts, interval ?? 1);
   }, [trades, starts, interval]);
+
+  // The visitor's own trades, at every interval, and the average price of what they hold.
+  const fills = useAccount((state) => state.fills);
+  const ownFills = useMemo(() => fills.filter((fill) => fill.symbol === symbol), [fills, symbol]);
+  const placedFills = useMemo(
+    () =>
+      interval === null
+        ? 0
+        : countPlaced(
+            starts,
+            interval,
+            ownFills.map((fill) => fill.time_seconds),
+          ),
+    [starts, interval, ownFills],
+  );
+  useEffect(() => {
+    parts.current?.own.setData(ownFills, starts, interval ?? 1);
+  }, [ownFills, starts, interval]);
+  const average = useAccount(
+    (state) =>
+      state.portfolio?.positions.find((entry) => entry.symbol === symbol)?.average_price ?? null,
+  );
+  useEffect(() => {
+    const current = parts.current;
+    if (current === null) return;
+    if (current.average !== null) current.candles.removePriceLine(current.average);
+    current.average =
+      average === null
+        ? null
+        : current.candles.createPriceLine({
+            price: average,
+            color: PALETTE.accent,
+            lineWidth: 1,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: "Your avg",
+          });
+  }, [average]);
 
   // ---- Legend: the bar under the crosshair, else the newest ------------------------------
   const legendBar =
@@ -332,6 +386,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
         data-bars={bars.length}
         data-news={placedNews.length}
         data-prints={placedTrades}
+        data-fills={placedFills}
       >
         <div
           className="num flex h-6 shrink-0 items-center gap-3 overflow-hidden border-b border-line/60 px-2.5 text-2xs whitespace-nowrap text-muted"
