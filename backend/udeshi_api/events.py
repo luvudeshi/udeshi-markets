@@ -20,7 +20,7 @@ from udeshi_api.schemas import (
     NewsEventIn,
     ShockEventIn,
 )
-from udeshi_api.serialization import PriceFormat, side_name
+from udeshi_api.serialization import Fields, PriceFormat, side_name
 from udeshi_markets import OrderType, SelfTradePrevention, Side, TimeInForce
 from udeshi_markets.simulation import (
     CancelArrival,
@@ -202,3 +202,10 @@ def input_out(item: RecordedInput, symbols: Sequence[str]) -> InputOut:
         else:
             fields.update(type="shock")
     return InputOut.model_validate(fields)
+
+
+def event_fields(event: EventOut) -> Fields:
+    """An event as the stream sends it. ``type`` names the message there, so the event's own
+    type goes under ``kind``."""
+    fields = event.model_dump()
+    return {"kind": fields.pop("type"), **fields}

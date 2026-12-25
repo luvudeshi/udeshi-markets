@@ -43,7 +43,7 @@ export function DepthChart({ book, decimals }: { book: OrderBookOut; decimals: n
         data-testid="depth-chart"
         className="flex h-[104px] shrink-0 items-center justify-center border-t border-line text-[11px] text-faint"
       >
-        No depth
+        {book.best_bid === null && book.best_ask === null ? "No depth" : ""}
       </div>
     );
   }

@@ -31,30 +31,38 @@ import {
   signClass,
 } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
+import { candleKey } from "@/lib/stream/candles";
+import { chartInterval, intervalLabel, intervalOptions } from "@/lib/stream/intervals";
 import { useSelectedMarket, useTerminal } from "@/lib/stream/store";
 import type { BarOut, NewsOut } from "@/lib/types";
 
-import { defaultInterval, intervalLabel, intervalOptions } from "./intervals";
-import { barStartOf, countPlaced, withNewerBars } from "./placement";
-import { chartOptions, PALETTE, VOLUME_DOWN, VOLUME_UP } from "./theme";
+import { BarDrawing } from "./drawing";
+import { barStartOf, countPlaced, withStreamedNews } from "./placement";
+import { chartOptions, PALETTE } from "./theme";
 import { TradePrints } from "./TradePrints";
 import { useHistory } from "./useHistory";
 
 /** When a symbol or interval is first shown, the newest bars are framed: as many as there are,
  * but at least MIN_FRAMED_BARS wide (so a young market's candles are not huge) and at most
  * MAX_FRAMED_BARS. The user can zoom from there. */
-const MIN_FRAMED_BARS = 60;
+const MIN_FRAMED_BARS = 40;
 const MAX_FRAMED_BARS = 150;
-/** Empty bar slots kept right of the newest bar, where the forming bar's trades are drawn. */
+/** Empty bar slots kept right of the newest bar. */
 const RIGHT_SLOTS = 5;
+/** Widest bars, in seconds, on which single trades are drawn: on wider ones they pile up. */
+const MAX_PRINT_INTERVAL = 5;
 /** Most news items fetched for markers (the endpoint's limit). */
 const NEWS_LIMIT = 1_000;
+/** The store keeps the last 200 items. A busy market at full speed takes longer than this to
+ * publish as many, so none goes missing between the list and the stream. */
+const NEWS_REFRESH_MS = 60_000;
 
 interface ChartParts {
   chart: IChartApi;
   candles: ISeriesApi<"Candlestick">;
   volume: ISeriesApi<"Histogram">;
   prints: TradePrints;
+  bars: BarDrawing;
   markers: ISeriesMarkersPluginApi<Time>;
   fundamental: IPriceLine | null;
 }
@@ -87,66 +95,56 @@ function newsMarker({ time, item }: PlacedNews, index: number): SeriesMarker<Tim
   };
 }
 
-/** Candles, volume, executed trades and news for the selected symbol, from the backend's
- * history; it refreshes as bars close. */
+const NO_BARS: BarOut[] = [];
+
+/** Candles (the last one still forming), volume, executed trades and news for the selected
+ * symbol, all from the backend: the stream keeps them current and the history endpoint has the
+ * older ones. */
 export function PriceChart({ className = "" }: { className?: string }) {
   const api = useApi();
   const simulationId = useTerminal((state) => state.simulationId);
   const snapshots = useTerminal((state) => state.snapshots);
+  const run = useTerminal((state) => state.run);
   const streamedNews = useTerminal((state) => state.news);
-  const market = useSelectedMarket();
-  const symbol = market?.symbol ?? null;
+  const barInterval = useTerminal((state) => state.barInterval);
+  const chosenInterval = useTerminal((state) => state.chosenInterval);
+  const selected = useSelectedMarket();
 
   // The simulation's bar interval decides which intervals the backend can serve.
-  const simulation = usePoll(
-    simulationId,
-    () =>
-      simulationId === null
-        ? Promise.reject(new Error("no simulation selected"))
-        : api.getSimulation(simulationId),
-    null,
+  const options = useMemo(
+    () => (barInterval === null ? [] : intervalOptions(barInterval)),
+    [barInterval],
   );
-  const base = simulation.data?.bar_interval_seconds ?? null;
-  const options = useMemo(() => (base === null ? [] : intervalOptions(base)), [base]);
-  const [chosen, setChosen] = useState<number | null>(null);
-  const interval = chosen !== null && options.includes(chosen) ? chosen : defaultInterval(options);
+  const selectedInterval = chartInterval(barInterval, chosenInterval);
 
-  const history = useHistory(
-    simulationId,
-    symbol,
-    interval,
-    `${snapshots}:${market?.barsRevision ?? 0}`,
+  // What is drawn: what is selected, or, until its first bars arrive, what was drawn before.
+  const series = useTerminal((state) => state.charted);
+  const symbol = series?.symbol ?? null;
+  const interval = series?.interval ?? null;
+  const market = useTerminal((state) => (symbol === null ? undefined : state.markets[symbol]));
+  const seriesKey = symbol === null || interval === null ? null : candleKey(symbol, interval);
+  const bars = useTerminal((state) =>
+    seriesKey === null ? NO_BARS : (state.candles[seriesKey]?.bars ?? NO_BARS),
   );
-  // At the simulation's own interval the stream's closed bars extend the history until the
-  // next (throttled) request, so the newest candles keep up at any speed.
-  const streamedBars = interval !== null && interval === base ? market?.bars : undefined;
-  const bars = useMemo(
-    () =>
-      history.bars === null || streamedBars === undefined
-        ? history.bars
-        : withNewerBars(history.bars, streamedBars),
-    [history.bars, streamedBars],
-  );
-  const starts = useMemo(() => (bars ?? []).map((bar) => bar.start_seconds), [bars]);
+  const historyError = useHistory(selected?.symbol ?? null, selectedInterval);
+  const pending =
+    selected !== undefined &&
+    series !== null &&
+    (selected.symbol !== symbol || selectedInterval !== interval);
+  const starts = useMemo(() => bars.map((bar) => bar.start_seconds), [bars]);
 
-  // News for markers: the full list from the API (the stream's snapshot carries only recent
-  // items), fetched again whenever a news item arrives. The last list fetched for this run
-  // stays in use meanwhile, so markers do not blink.
-  const generation = simulationId === null ? null : `${simulationId}|${snapshots}`;
-  const lastNews = streamedNews.at(-1);
+  // News for markers: the full list from the API once per connection (a snapshot carries only
+  // recent items), and what the stream has brought since.
   const newsPoll = usePoll(
-    generation,
-    () =>
-      simulationId === null
-        ? Promise.reject(new Error("no simulation selected"))
-        : api.news(simulationId, NEWS_LIMIT),
-    null,
-    `${streamedNews.length}|${lastNews?.time_seconds ?? ""}`,
+    simulationId === null || snapshots === 0 ? null : `news:${simulationId}|${run}`,
+    () => api.news(simulationId ?? "", NEWS_LIMIT),
+    NEWS_REFRESH_MS,
+    snapshots,
   );
-  useEffect(() => {
-    if (newsPoll.error !== null) console.error("news for the chart failed", newsPoll.error);
-  }, [newsPoll.error]);
-  const allNews = newsPoll.data ?? streamedNews;
+  const allNews = useMemo(
+    () => withStreamedNews(newsPoll.data ?? [], streamedNews),
+    [newsPoll.data, streamedNews],
+  );
   const placedNews = useMemo<PlacedNews[]>(() => {
     if (interval === null) return [];
     const placed: PlacedNews[] = [];
@@ -158,7 +156,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
     return placed;
   }, [allNews, symbol, starts, interval]);
 
-  const trades = market?.trades;
+  const trades = interval !== null && interval > MAX_PRINT_INTERVAL ? undefined : market?.trades;
   const placedTrades = useMemo(
     () =>
       interval === null || trades === undefined
@@ -174,8 +172,8 @@ export function PriceChart({ className = "" }: { className?: string }) {
   // ---- The chart: created once, fed by the effects below ---------------------------------
   const container = useRef<HTMLDivElement>(null);
   const parts = useRef<ChartParts | null>(null);
-  /** The history key the visible range was last framed for. */
-  const fittedKey = useRef<string | null>(null);
+  /** The simulation, run and interval the visible range was last framed for. */
+  const framed = useRef<string | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
 
   useEffect(() => {
@@ -205,8 +203,9 @@ export function PriceChart({ className = "" }: { className?: string }) {
     const onMove = (param: MouseEventParams<Time>) =>
       setHovered(typeof param.time === "number" ? param.time : null);
     chart.subscribeCrosshairMove(onMove);
-    parts.current = { chart, candles, volume, prints, markers, fundamental: null };
-    fittedKey.current = null;
+    const drawing = new BarDrawing();
+    parts.current = { chart, candles, volume, prints, bars: drawing, markers, fundamental: null };
+    framed.current = null;
     return () => {
       chart.unsubscribeCrosshairMove(onMove);
       parts.current = null;
@@ -214,36 +213,22 @@ export function PriceChart({ className = "" }: { className?: string }) {
     };
   }, []);
 
+  const frame = interval === null ? null : `${simulationId}|${run}|${interval}`;
   useEffect(() => {
     const current = parts.current;
     if (current === null) return;
-    const rows = bars ?? [];
-    current.candles.setData(
-      rows.map((bar) => ({
-        time: bar.start_seconds as UTCTimestamp,
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-      })),
-    );
-    current.volume.setData(
-      rows.map((bar) => {
-        const time = bar.start_seconds as UTCTimestamp;
-        // No volume: a gap rather than a one-pixel bar.
-        if (bar.volume === 0) return { time };
-        return { time, value: bar.volume, color: bar.close >= bar.open ? VOLUME_UP : VOLUME_DOWN };
-      }),
-    );
-    // Frame the newest bars once per symbol and interval; later refreshes keep the user's zoom.
-    if (bars !== null && rows.length > 0 && fittedKey.current !== history.key) {
-      fittedKey.current = history.key;
-      const span = Math.min(Math.max(rows.length, MIN_FRAMED_BARS), MAX_FRAMED_BARS);
+    const switched = current.bars.draw(current, seriesKey, bars);
+    if (switched) current.candles.priceScale().applyOptions({ autoScale: true });
+    // Frame the newest bars when an interval is first shown. After that the view is the
+    // user's: another symbol has bars at the same times, so it keeps their zoom.
+    if (bars.length > 0 && framed.current !== frame) {
+      framed.current = frame;
+      const span = Math.min(Math.max(bars.length, MIN_FRAMED_BARS), MAX_FRAMED_BARS);
       current.chart
         .timeScale()
-        .setVisibleLogicalRange({ from: rows.length - span, to: rows.length - 1 + RIGHT_SLOTS });
+        .setVisibleLogicalRange({ from: bars.length - span, to: bars.length - 1 + RIGHT_SLOTS });
     }
-  }, [bars, history.key]);
+  }, [bars, seriesKey, frame]);
 
   const tickSize = market?.market.tick_size ?? null;
   useEffect(() => {
@@ -280,35 +265,26 @@ export function PriceChart({ className = "" }: { className?: string }) {
   }, [placedNews]);
 
   useEffect(() => {
-    if (interval === null) return;
-    parts.current?.prints.setData(trades ?? [], starts, interval);
+    parts.current?.prints.setData(trades ?? [], starts, interval ?? 1);
   }, [trades, starts, interval]);
 
   // ---- Legend: the bar under the crosshair, else the newest ------------------------------
-  const byTime = useMemo(
-    () => new Map((bars ?? []).map((bar) => [bar.start_seconds, bar])),
-    [bars],
-  );
-  const legendBar: BarOut | undefined =
-    (hovered === null ? undefined : byTime.get(hovered)) ?? bars?.at(-1);
+  const legendBar =
+    (hovered === null ? undefined : bars.find((bar) => bar.start_seconds === hovered)) ??
+    bars.at(-1);
   const legendNews =
     legendBar === undefined
       ? []
       : placedNews.filter((placed) => placed.time === legendBar.start_seconds);
   const decimals = tickSize === null ? 2 : decimalsOf(tickSize);
-  const summary = market?.market;
+  // The title names what is drawn, so candles never stand under another symbol's name.
+  const summary = (market ?? selected)?.market;
+  const summaryDecimals = summary === undefined ? 2 : decimalsOf(summary.tick_size);
 
   let overlay: string | null = null;
-  let failed = false;
   if (simulationId === null) overlay = "No simulation selected";
-  else if (market === undefined) overlay = "Waiting for market data";
-  else if (interval === null && simulation.error !== null) {
-    overlay = `Could not load the simulation: ${simulation.error.message}`;
-    failed = true;
-  } else if (history.error !== null && bars === null) {
-    overlay = `Could not load history: ${history.error.message}`;
-    failed = true;
-  } else if (bars !== null && bars.length === 0) overlay = "No closed bars yet";
+  else if (selected === undefined) overlay = "Waiting for market data";
+  else if (bars.length === 0) overlay = "No bars yet";
 
   return (
     <Panel
@@ -320,21 +296,21 @@ export function PriceChart({ className = "" }: { className?: string }) {
             <>
               <span className="num text-[11.5px] font-medium text-text">{summary.symbol}</span>
               <span className="num text-[11.5px] text-text">
-                {fmtNumber(summary.last_price, decimals)}
+                {fmtNumber(summary.last_price, summaryDecimals)}
               </span>
               <span className={`num text-[11px] ${signClass(summary.change)}`}>
-                {fmtSigned(summary.change, decimals)} ({fmtPercent(summary.change_percent)})
+                {fmtSigned(summary.change, summaryDecimals)} ({fmtPercent(summary.change_percent)})
               </span>
             </>
           )}
         </div>
       }
       actions={
-        interval !== null && (
+        selectedInterval !== null && (
           <Segmented
             options={options}
-            value={interval}
-            onChange={setChosen}
+            value={selectedInterval}
+            onChange={useTerminal.getState().chooseInterval}
             label="Chart interval"
             format={intervalLabel}
           />
@@ -347,7 +323,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
         data-testid="chart"
         data-symbol={symbol ?? ""}
         data-interval={interval ?? ""}
-        data-bars={bars?.length ?? 0}
+        data-bars={bars.length}
         data-news={placedNews.length}
         data-prints={placedTrades}
       >
@@ -383,21 +359,26 @@ export function PriceChart({ className = "" }: { className?: string }) {
               {item.headline}
             </span>
           ))}
-          {history.error !== null && bars !== null && (
-            <span className="truncate text-ask" title={history.error.message}>
-              Refresh failed: {history.error.message}
+          {historyError !== null && (
+            <span className="truncate text-ask" title={historyError.message}>
+              Older bars unavailable: {historyError.message}
             </span>
           )}
         </div>
         <div className="relative min-h-0 flex-1">
           <div ref={container} className="absolute inset-0" />
           {overlay !== null && (
-            <div
-              className={`pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center ${
-                failed ? "text-ask" : "text-muted"
-              }`}
-            >
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center text-muted">
               {overlay}
+            </div>
+          )}
+          {pending && (
+            // Only if it takes noticeably long: normally the bars are there within a frame or two.
+            <div
+              className="appear-late pointer-events-none absolute inset-x-0 top-2 text-center text-[11px] text-muted"
+              role="status"
+            >
+              Loading {selected.symbol} at {intervalLabel(selectedInterval ?? 0)}
             </div>
           )}
         </div>

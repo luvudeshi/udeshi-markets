@@ -95,7 +95,8 @@ core than Render's). One stream client was connected, and `/api/health` was poll
 * **Idle instances sleep.** After 15 minutes without an inbound request or WebSocket message
   the instance stops. The next request waits about a minute for it to start. The stream
   only sends to the browser, so watching alone does not count as activity. The terminal's
-  polling while a simulation runs does.
+  polling while a simulation runs does. A tab hidden for 30 s stops both, so a forgotten one
+  neither keeps the instance awake nor uses bandwidth.
 * **Restarts lose everything in memory.** Render may restart a free instance at any time,
   and sleeping and redeploying also restart it. Live simulations are lost, and so are
   experiments, because no database is configured. Setting `UDESHI_DATABASE_URL` to a
@@ -109,6 +110,8 @@ core than Render's). One stream client was connected, and `/api/health` was poll
   * **Outbound bandwidth:** 5 GB, and WebSocket data counts. Without a payment method,
     going over suspends the workspace's services until the next month; with one, it costs
     $0.15 per GB. This is the allowance most likely to run out.
+    One viewer of a market at 10x takes about 7 kB/s (stream and compressed REST; see
+    [frontend.md](frontend.md#performance)), so 5 GB is about 200 hours of watching.
   * **Build minutes:** 500. When they run out, builds stop until the next month, and the
     running service is unaffected.
 * **Free plans carry no guarantee.** Render may change or end the free plan without notice.

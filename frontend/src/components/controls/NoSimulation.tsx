@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { usePoll } from "@/lib/hooks";
+import { loadSimulations } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
 
 import { useControls } from "./controls-store";
@@ -29,7 +30,7 @@ export function NoSimulation() {
     refresh,
   } = usePoll(
     simulationId === null ? `no-simulation:${version}` : null,
-    () => api.listSimulations(),
+    () => loadSimulations(api, version),
     POLL_MS,
   );
 

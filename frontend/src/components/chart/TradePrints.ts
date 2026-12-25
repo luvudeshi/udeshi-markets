@@ -29,12 +29,12 @@ interface Dot {
   color: string;
 }
 
-const MIN_RADIUS = 1.75;
-const MAX_RADIUS = 5;
+const MIN_RADIUS = 1;
+const MAX_RADIUS = 3;
 
 /** Rendering scale only: the dot's area grows with the traded quantity, capped. */
 function radiusFor(quantity: number): number {
-  return Math.min(MAX_RADIUS, MIN_RADIUS + 0.35 * Math.sqrt(Math.max(quantity, 0)));
+  return Math.min(MAX_RADIUS, MIN_RADIUS + 0.2 * Math.sqrt(Math.max(quantity, 0)));
 }
 
 export class TradePrints implements ISeriesPrimitive<Time> {
@@ -112,10 +112,10 @@ export class TradePrints implements ISeriesPrimitive<Time> {
       for (const dot of dots) {
         context.beginPath();
         context.arc(dot.x, dot.y, dot.radius, 0, 2 * Math.PI);
-        context.globalAlpha = 0.35;
+        context.globalAlpha = 0.25;
         context.fillStyle = dot.color;
         context.fill();
-        context.globalAlpha = 0.95;
+        context.globalAlpha = 0.6;
         context.strokeStyle = dot.color;
         context.stroke();
       }

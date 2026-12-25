@@ -8,10 +8,12 @@ const LOOK: Record<ConnectionState, { label: string; dot: string }> = {
   connecting: { label: "Connecting", dot: "bg-accent animate-pulse" },
   live: { label: "Live", dot: "bg-bid" },
   reconnecting: { label: "Reconnecting", dot: "bg-accent animate-pulse" },
+  paused: { label: "Paused", dot: "bg-faint" },
   closed: { label: "Closed", dot: "bg-ask" },
 };
 
-/** The stream's state: live, (re)connecting, or closed with the server's reason. */
+/** The stream's state: live, (re)connecting, paused (the tab was hidden), or closed with the
+ * server's reason. */
 export function ConnectionStatus() {
   const connection = useTerminal((state) => state.connection);
   const detail = useTerminal((state) => state.connectionDetail);

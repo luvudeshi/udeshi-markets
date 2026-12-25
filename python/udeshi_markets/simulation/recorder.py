@@ -217,6 +217,15 @@ class MarketRecorder:
     def bars(self, instrument: int) -> Sequence[Bar]:
         return self._histories[instrument].bars
 
+    def forming_bar(self, instrument: int) -> Bar | None:
+        """The bar still open, with what has traded in it so far (flat at the previous close if
+        nothing has); its ``end`` is when it will close. None once the recorder is finalized."""
+        if self._finalized:
+            return None
+        history = self._histories[instrument]
+        start = history.bar_index * self._bar_width
+        return self._make_bar(history, start, start + self._bar_width)
+
     def _close_until(self, history: _InstrumentHistory, index: int) -> list[Bar]:
         closed: list[Bar] = []
         while history.bar_index < index:

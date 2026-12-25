@@ -151,7 +151,7 @@ keeps visitors of a shared server out of each other's markets; it is not user au
 | `GET /api/markets/{symbol}` | Summary plus depth totals, resting order count, notional. |
 | `GET /api/markets/{symbol}/orderbook?depth=10` | Aggregated levels per side, best first: price, quantity, order count, and `cumulative_quantity` (this level and every better one: the depth curve). |
 | `GET /api/markets/{symbol}/trades?limit=50` | The tape, oldest first, with each trade's `buyer` and `seller` (see below). No order ids. |
-| `GET /api/markets/{symbol}/history?interval_seconds=&limit=500` | Closed OHLCV bars. The interval must be a whole multiple of the simulation's bar interval. |
+| `GET /api/markets/{symbol}/history?interval_seconds=&limit=500` | Closed OHLCV bars, oldest first: the `limit` most recent. The interval must be a whole multiple of the simulation's bar interval. `after_seconds=` returns only the bars from the one that starts at (or contains) that time on, ending with the bar still forming, so a client can bring what it holds up to date. `current=true` adds the forming bar to any request, and `current=false` leaves it out. |
 | `GET /api/markets/{symbol}/orders` | Your (the API user's) resting orders. |
 | `POST /api/markets/{symbol}/orders` | Submit an order as the API user: `side`, `type` (`limit` or `market`), `price` (limit only), `quantity`, `time_in_force` (`gtc` or `ioc`), `self_trade_prevention`. It is processed immediately at the current simulated time, and the response includes its status and fills (201). |
 | `POST /api/markets/{symbol}/flatten` | Closes your position with a market order for all of it (201, the same response as an order). Your own resting orders in its way are cancelled, since trading with them would close nothing. On a thin book it can fill in part: `cancelled_quantity` is what is left. 409 `flat` without a position. |
@@ -259,10 +259,10 @@ stored per run, not the full time series.
 
 1. **Snapshot first.** On connect the server sends one `snapshot` message:
    `{"type": "snapshot", "simulation": {...status...}, "markets": [{"symbol", "book", "market",
-   "trades", "bars"}], "agents": [...], "news": [...], "events": [...]}`. It carries the 100 most recent trades
-   and closed bars per subscribed symbol, every participant as in `GET /api/agents`, and the 20
-   most recent news items and visitor events for the subscribed symbols. A client replaces everything it holds with
-   a snapshot.
+   "trades", "bars"}], "agents": [...], "news": [...], "events": [...]}`. It carries
+   the 100 most recent trades and closed bars per subscribed symbol, every participant as in
+   `GET /api/agents`, and the 20 most recent news items and visitor events for the subscribed
+   symbols. A client replaces everything it holds with a snapshot.
 2. **Then incremental updates, once per runner tick, only when something changed:**
 
    | `type` | Payload |
@@ -286,6 +286,65 @@ stored per run, not the full time series.
    unknown simulation, `4400` for an unknown symbol, or `4429` when the simulation or the server
    already serves as many streams as it may, with a reason. (Closing before accepting
    would reach clients as a bare HTTP 403.) Client messages, text or binary, are ignored.
+
+### Compact format
+
+`GET /api/simulations/{id}/stream?format=2&focus=ACME&interval_seconds=5` (WebSocket)
+
+The terminal uses this encoding. It carries the same state in fewer bytes (measured below), and
+a client never has to poll for bars. Everything said above holds, with these differences:
+
+* **One frame per tick.** Every frame is a JSON array of that tick's messages, to be applied in
+  order. `news`, `event`, `closed` and any other one-off message look exactly as in format 1.
+* **Arrays instead of objects**, with these columns:
+
+  | Row | Columns |
+  | --- | --- |
+  | Level (`bids`, `asks`) | `price`, `price_ticks`, `quantity`, `orders`, `cumulative_quantity` |
+  | Trade (`trades`) | `trade_id`, `time_seconds`, `price`, `price_ticks`, `quantity`, side (`1`: the buyer was the aggressor, `-1`: the seller), `buyer`, `seller` |
+  | Bar (`bars`) | `start_seconds`, `end_seconds`, `open`, `high`, `low`, `close`, `volume`, `trade_count`, `vwap` |
+
+* **A focus.** `book` and `bars` messages come only for the symbol the client is looking at,
+  with bars at the interval it asked for, aggregated by the server. A `bars` message
+  (`symbol`, `interval_seconds`, `bars`) holds every bar that changed since the last tick and
+  always ends with the bar still forming. Each row replaces the one with the same start. Trades
+  and market summaries come for every symbol.
+  * Without `focus`, or for an unknown symbol, the focus is the first symbol. Without
+    `interval_seconds`, or for one the bars cannot be aggregated to, it is the simulation's bar
+    interval. A client can therefore state its preference before it knows the simulation.
+  * The client changes it with `{"type": "focus", "symbol": "NOVA", "interval_seconds": 60}`.
+    The answer is `{"type": "focus", "symbol", "interval_seconds", "book", "bars"}`, with the
+    150 most recent bars. Any other client message is ignored.
+  * At most 150 bars are sent at once. After a longer jump the first of them starts later than
+    the client's last bar ends: `history?after_seconds=` has the ones between.
+* **Changes only.** `simulation`, `market` and the rows of `agents` hold their identifying field
+  (`type`, `symbol`, `id`) and the fields that changed. Merge them into what you hold.
+* **The snapshot** is `{"type": "snapshot", "run", "bar_interval_seconds", "simulation",
+  "markets": [{"symbol", "market", "trades"}], "focus": {"symbol", "interval_seconds", "book",
+  "bars"}, "agents", "news", "events"}`. `run` counts the simulation's resets: bars held from the same run
+  stay valid across a reconnection, and those of another run do not.
+* **Limits.** A client more than 64 frames behind is sent a fresh snapshot. An unknown `format`
+  closes with `4400`. `symbols` applies to format 1 only.
+
+**Measured** (Apple M4, 2026-12-25): the default market with 26 agents, one viewer, seed 7,
+from about 10 simulated minutes on. Bytes are those the server sent on the socket, after
+WebSocket compression, counted by a TCP proxy over 20 s (15 s in the last column). CPU is the
+time spent building and encoding one viewer's messages, without the simulation, the median of
+three runs of 400 ticks at 50 ms.
+
+| Speed | Format 1 | Format 2 | Format 2, `UDESHI_TICK_SECONDS=0.1` | CPU per second, format 1 → 2 |
+| --- | --- | --- | --- | --- |
+| 1x | 5.1 kB/s | 2.2 kB/s | 2.0 kB/s | 2.1 → 1.8 ms |
+| 10x | 21.0 kB/s | 5.6 kB/s | 4.7 kB/s | 6.8 → 2.7 ms |
+| 100x | 51.6 kB/s | 19.5 kB/s | 16.4 kB/s | 12.6 → 5.2 ms |
+
+At 100x about half of the JSON is the tape, which needs every symbol's trades. A snapshot of this
+market is 39 kB of JSON, 12 kB compressed.
+
+`backend/tests/test_stream_compact.py` checks that both formats decode to the same state, and
+records a short run in both (`frontend/src/lib/stream/recording.json`) for the terminal's own
+decoder to be tested against. After a change to either format, record it again with
+`RECORD=1 uv run pytest backend/tests/test_stream_compact.py -k recording`.
 
 ## Concurrency model
 

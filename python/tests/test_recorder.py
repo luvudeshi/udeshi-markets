@@ -48,6 +48,25 @@ def test_bars_aggregate_trades_by_timestamp() -> None:
     assert (last.open, last.close, last.volume) == (98, 98, 1)
 
 
+def test_the_forming_bar_is_what_the_open_bar_holds_so_far() -> None:
+    recorder = MarketRecorder([100], bar_width_ns=10)
+    empty = recorder.forming_bar(0)
+    assert empty is not None
+    assert (empty.start, empty.end, empty.open, empty.close, empty.volume) == (0, 10, 100, 100, 0)
+    for trade in _trades((11, 101, 2), (15, 99, 3)):
+        recorder.record(trade)
+    forming = recorder.forming_bar(0)
+    assert forming is not None
+    assert (forming.start, forming.end) == (10, 20)
+    assert (forming.open, forming.high, forming.low, forming.close) == (101, 101, 99, 99)
+    assert (forming.volume, forming.trade_count, forming.notional) == (5, 2, 202 + 297)
+    assert len(recorder.bars(0)) == 1  # Looking at it does not close it.
+    recorder.advance_to(20)
+    assert recorder.bars(0)[-1] == forming
+    recorder.finalize(25)
+    assert recorder.forming_bar(0) is None
+
+
 def test_every_closed_bar_is_reported_once_whatever_closed_it() -> None:
     recorder = MarketRecorder([100], bar_width_ns=10, report_closed_bars=True)
     for trade in _trades((3, 101, 1), (25, 103, 1)):  # The second trade closes two bars.

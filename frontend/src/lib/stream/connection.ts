@@ -1,25 +1,40 @@
 /**
  * One WebSocket connection to a simulation's stream, independent of React.
  *
- * - Messages are delivered in batches (at most one per FLUSH_MS), so a burst of updates from
- *   one runner tick becomes one state change and one render.
+ * - Messages are delivered in batches, about ten a second and aligned to animation frames, so
+ *   a burst of updates becomes one state change and one render. What the user is waiting for
+ *   (a snapshot, a change of state or of focus, an event, a trade of their own) is delivered at once.
  * - A dropped connection is retried with exponential backoff. The server starts every
  *   connection with a snapshot, which replaces whatever the client held, so nothing is lost.
  * - It is not retried when the server says the simulation or a symbol does not exist (close
- *   codes 4404 and 4400) or that the simulation was deleted (a `closed` message).
+ *   codes 4404 and 4400), that it already has as many viewers as it may (4429), or that the
+ *   simulation was deleted (a `closed` message).
+ * - `pause()` closes it until `resume()`: a hidden tab needs no stream.
  */
-import { parseMessage, type StreamMessage } from "./messages";
+import { takeEarlySocket } from "../early";
+import { MANUAL_TRADER_ID } from "../types";
+import { parseFrame, type StreamMessage } from "./messages";
 
-export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting" | "closed";
+export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting" | "paused" | "closed";
 
-export const FLUSH_MS = 33;
+/** Least time between two batches. With the server's frames 50 or 100 ms apart and the wait for
+ * an animation frame, this comes to about ten batches a second. */
+export const FLUSH_MS = 90;
+/** A frame the browser never paints (a tab being hidden) must not hold messages back. */
+const FRAME_TIMEOUT_MS = 100;
 export const MAX_RETRY_MS = 5_000;
-const FINAL_CLOSE_CODES = new Set([4400, 4404]);
+const FINAL_CLOSE_CODES = new Set([4400, 4404, 4429]);
+
+/** What the stream sends books and bars for. */
+export interface StreamFocus {
+  symbol: string | null;
+  intervalSeconds: number | null;
+}
 
 export interface ConnectionCallbacks {
   onMessages(messages: StreamMessage[]): void;
   onState(state: ConnectionState, detail: string | null): void;
-  /** A frame that is not a known message (reported, then ignored). */
+  /** Something that is not a known message (reported, then ignored). */
   onInvalid?(data: unknown): void;
 }
 
@@ -28,30 +43,66 @@ export interface SocketLike {
   onmessage: ((event: { data: unknown }) => void) | null;
   onclose: ((event: { code: number; reason: string }) => void) | null;
   onerror: ((event: unknown) => void) | null;
+  send(data: string): void;
   close(code?: number, reason?: string): void;
 }
 export type SocketFactory = (url: string) => SocketLike;
 
-const browserSocket: SocketFactory = (url) => new WebSocket(url) as unknown as SocketLike;
+const browserSocket: SocketFactory = (url) =>
+  takeEarlySocket(url) ?? (new WebSocket(url) as unknown as SocketLike);
 
 export function retryDelay(attempt: number): number {
   return Math.min(MAX_RETRY_MS, 250 * 2 ** attempt);
 }
 
+function sameFocus(a: StreamFocus, b: StreamFocus): boolean {
+  return a.symbol === b.symbol && a.intervalSeconds === b.intervalSeconds;
+}
+
+/** Runs ``work`` on the next animation frame (at once where there are none); returns a cancel. */
+function onNextFrame(work: () => void): () => void {
+  if (typeof requestAnimationFrame !== "function" || document.hidden) {
+    work();
+    return () => {};
+  }
+  const run = () => {
+    cancel();
+    work();
+  };
+  const frame = requestAnimationFrame(run);
+  const timer = setTimeout(run, FRAME_TIMEOUT_MS);
+  const cancel = () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+  return cancel;
+}
+
 export class StreamConnection {
   private socket: SocketLike | null = null;
+  private live = false; // This socket has delivered its snapshot.
+  private wasLive = false; // Some socket has.
   private buffer: StreamMessage[] = [];
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastFlush = Number.NEGATIVE_INFINITY;
+  private cancelFlush: (() => void) | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private stopped = false;
-  private deleted = false;
+  private paused = false;
+  private ended = false;
+  private state: string | null = null;
+  /** What the server last said, or was told, this connection looks at. */
+  private serverFocus: StreamFocus;
 
+  /** ``url`` gives the address for a focus: every connection starts with the current one. */
   constructor(
-    private readonly url: string,
+    private readonly url: (focus: StreamFocus) => string,
     private readonly callbacks: ConnectionCallbacks,
+    private focus: StreamFocus = { symbol: null, intervalSeconds: null },
     private readonly createSocket: SocketFactory = browserSocket,
-  ) {}
+  ) {
+    this.serverFocus = focus;
+  }
 
   start(): void {
     this.stopped = false;
@@ -61,35 +112,87 @@ export class StreamConnection {
   /** Closes the connection for good; pending messages are dropped. */
   stop(): void {
     this.stopped = true;
-    if (this.flushTimer !== null) clearTimeout(this.flushTimer);
-    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
-    this.flushTimer = this.retryTimer = null;
     this.buffer = [];
+    this.disconnect("client closed");
+  }
+
+  /** Closes the connection until ``resume``, keeping what it delivered. */
+  pause(): void {
+    if (this.stopped || this.paused || this.ended) return;
+    this.paused = true;
+    this.flush();
+    this.disconnect("hidden");
+    this.callbacks.onState("paused", null);
+  }
+
+  /** Reconnects now: after ``pause``, or instead of waiting for the next retry. */
+  resume(): void {
+    if (this.stopped || this.ended) return;
+    this.paused = false;
+    if (this.socket !== null) return;
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.attempt = 0;
+    this.open();
+  }
+
+  /** Changes what books and bars are sent for. */
+  setFocus(focus: StreamFocus): void {
+    if (sameFocus(focus, this.focus) && sameFocus(focus, this.serverFocus)) return;
+    this.focus = focus;
+    if (this.live) this.sendFocus(); // Else the snapshot's arrival does it.
+  }
+
+  private sendFocus(): void {
+    const { symbol, intervalSeconds } = this.focus;
+    if (symbol === null || sameFocus(this.focus, this.serverFocus)) return;
+    this.serverFocus = this.focus;
+    this.socket?.send(
+      JSON.stringify({ type: "focus", symbol, interval_seconds: intervalSeconds ?? undefined }),
+    );
+  }
+
+  private disconnect(reason: string): void {
+    this.cancelFlush?.();
+    this.cancelFlush = null;
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     const socket = this.socket;
     this.socket = null;
-    socket?.close(1000, "client closed");
+    this.live = false;
+    socket?.close(1000, reason);
   }
 
   private open(): void {
     this.retryTimer = null;
-    this.callbacks.onState(this.attempt === 0 ? "connecting" : "reconnecting", null);
-    const socket = this.createSocket(this.url);
+    this.live = false;
+    this.callbacks.onState(
+      this.attempt === 0 && !this.wasLive ? "connecting" : "reconnecting",
+      null,
+    );
+    const requested = this.focus;
+    const socket = this.createSocket(this.url(this.focus));
     this.socket = socket;
     socket.onmessage = (event) => {
       if (this.socket !== socket) return;
-      const message = parseMessage(event.data);
-      if (message === null) {
-        this.callbacks.onInvalid?.(event.data);
-        return;
+      const messages = parseFrame(event.data, this.callbacks.onInvalid);
+      if (messages.length === 0) return;
+      this.buffer.push(...messages);
+      let urgent = false;
+      for (const message of messages) {
+        if (message.type === "snapshot") {
+          this.attempt = 0;
+          this.live = this.wasLive = true;
+          this.callbacks.onState("live", null);
+          const { symbol, interval_seconds } = message.focus;
+          this.serverFocus = { symbol, intervalSeconds: interval_seconds };
+          if (this.focus !== requested) this.sendFocus(); // It changed while connecting.
+        } else if (message.type === "closed") {
+          this.ended = true;
+        }
+        urgent = this.isUrgent(message) || urgent;
       }
-      if (message.type === "snapshot") {
-        this.attempt = 0;
-        this.callbacks.onState("live", null);
-      } else if (message.type === "closed") {
-        this.deleted = true;
-      }
-      this.buffer.push(message);
-      this.flushTimer ??= setTimeout(() => this.flush(), FLUSH_MS);
+      if (urgent) this.flush();
+      else this.scheduleFlush();
     };
     socket.onerror = () => {
       // A close event always follows; the retry is decided there.
@@ -97,9 +200,11 @@ export class StreamConnection {
     socket.onclose = (event) => {
       if (this.socket !== socket) return;
       this.socket = null;
+      this.live = false;
       this.flush();
       if (this.stopped) return;
-      if (this.deleted || FINAL_CLOSE_CODES.has(event.code)) {
+      if (this.ended || FINAL_CLOSE_CODES.has(event.code)) {
+        this.ended = true;
         this.callbacks.onState("closed", event.reason || "the simulation was deleted");
         return;
       }
@@ -109,12 +214,48 @@ export class StreamConnection {
     };
   }
 
+  /** Whether the user is waiting for this message, so that it must not wait for a batch. */
+  private isUrgent(message: StreamMessage): boolean {
+    switch (message.type) {
+      case "snapshot":
+        this.state = message.simulation.state;
+        return true;
+      case "focus":
+      case "event":
+      case "closed":
+        return true;
+      case "simulation": {
+        const changed = message.state !== undefined && message.state !== this.state;
+        this.state = message.state ?? this.state;
+        return changed;
+      }
+      case "trades":
+        return message.trades.some(
+          (trade) => trade.buyer === MANUAL_TRADER_ID || trade.seller === MANUAL_TRADER_ID,
+        );
+      default:
+        return false;
+    }
+  }
+
+  private scheduleFlush(): void {
+    if (this.cancelFlush !== null) return;
+    const wait = Math.max(0, this.lastFlush + FLUSH_MS - Date.now());
+    const timer = setTimeout(() => {
+      this.cancelFlush = () => {}; // Still scheduled, should the frame come synchronously.
+      const cancel = onNextFrame(() => this.flush());
+      if (this.cancelFlush !== null) this.cancelFlush = cancel;
+    }, wait);
+    this.cancelFlush = () => clearTimeout(timer);
+  }
+
   private flush(): void {
-    if (this.flushTimer !== null) clearTimeout(this.flushTimer);
-    this.flushTimer = null;
+    this.cancelFlush?.();
+    this.cancelFlush = null;
     if (this.buffer.length === 0) return;
     const batch = this.buffer;
     this.buffer = [];
+    this.lastFlush = Date.now();
     this.callbacks.onMessages(batch);
   }
 }

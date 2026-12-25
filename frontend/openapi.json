@@ -4910,7 +4910,7 @@
     },
     "/api/markets/{symbol}/history": {
       "get": {
-        "description": "Closed OHLCV bars, oldest first. ``interval_seconds`` must be a whole multiple of the\nsimulation's bar interval (the default).",
+        "description": "OHLCV bars, oldest first, at most the ``limit`` most recent. ``interval_seconds`` must be\na whole multiple of the simulation's bar interval (the default). To keep a chart up to date,\nask with ``after_seconds`` set to the start of the last bar you hold: the answer replaces\nthat bar and adds the later ones.",
         "operationId": "get_history_api_markets__symbol__history_get",
         "parameters": [
           {
@@ -4950,6 +4950,44 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only bars from the one that starts at (or contains) this time on.",
+            "in": "query",
+            "name": "after_seconds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 604800,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only bars from the one that starts at (or contains) this time on.",
+              "title": "After Seconds"
+            }
+          },
+          {
+            "description": "End with the bar still forming. Default: only with after_seconds.",
+            "in": "query",
+            "name": "current",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End with the bar still forming. Default: only with after_seconds.",
+              "title": "Current"
             }
           },
           {

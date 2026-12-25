@@ -9,7 +9,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { fmtCompact, fmtPercent } from "../src/lib/format";
-import type { NewsOut, OpenOrderOut, OrderBookOut, SimulationOut } from "../src/lib/types";
+import type { BarOut, NewsOut, OpenOrderOut, OrderBookOut, SimulationOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
 import { getJson, SMALL_MARKET, step, steppedMarket } from "./api";
 
@@ -89,23 +89,21 @@ test("a stale news answer does not replace a newer one on the chart", async ({ p
   const chart = page.getByTestId("chart");
   await expect(chart).toHaveAttribute("data-symbol", "ACME");
 
-  // News arrives on the stream; the chart fetches the full list again, with the new items.
+  // News arrives on the stream, after that answer was taken; then the answer arrives.
   await step(request, simulation.id, 2_000);
-  await expect.poll(() => requests).toBeGreaterThan(1);
-  await page.waitForTimeout(3_000);
-  const newer = {
-    news: await chart.getAttribute("data-news"),
-    bars: await chart.getAttribute("data-bars"),
-  };
-
-  // Now the first (older) answer arrives. It belongs to a key that is no longer current.
+  const query = `simulation_id=${simulation.id}`;
+  const news = await getJson<NewsOut[]>(request, `/api/news?${query}&limit=1000`);
+  const bars = await getJson<BarOut[]>(
+    request,
+    `/api/markets/ACME/history?${query}&interval_seconds=5&limit=500&current=true`,
+  );
+  await expect(chart).toHaveAttribute("data-bars", String(bars.length));
   release();
-  await page.waitForTimeout(3_000);
-  const after = {
-    news: await chart.getAttribute("data-news"),
-    bars: await chart.getAttribute("data-bars"),
-  };
-  expect(after).toEqual(newer);
+  // The chart has all of it: what the answer brought and what is newer than it.
+  const first = bars[0]!.start_seconds;
+  const expected = news.filter((item) => item.symbol === "ACME" && item.time_seconds >= first);
+  await expect(chart).toHaveAttribute("data-news", String(expected.length));
+  expect(requests).toBe(1);
 });
 
 test("one failed simulation request at load does not break the chart for good", async ({
@@ -140,8 +138,9 @@ test("one failed simulation request at load does not break the chart for good", 
   });
 
   await openTerminal(page);
-  // The chart, the controls and the market totals each asked once, and each got a 503.
-  await expect.poll(() => failed).toBeGreaterThanOrEqual(3);
+  // The list has every panel's details; only the market totals ask for newer ones.
+  await expect.poll(() => failed).toBeGreaterThanOrEqual(1);
+  await expect(page.getByTestId("totals-error")).toContainText("try again");
   failing = false; // From now on the API answers normally.
   await page.waitForTimeout(2_000);
   // The clock moves too (a step), so every panel has had a reason to refresh.
@@ -150,8 +149,8 @@ test("one failed simulation request at load does not break the chart for good", 
 
   const chart = page.getByTestId("chart");
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
-  await expect(chart).not.toContainText("Could not load the simulation");
-  await expect(chart).not.toHaveAttribute("data-interval", "");
+  await expect(chart).toHaveAttribute("data-interval", "5");
+  await expect(page.getByTestId("totals-error")).toHaveCount(0);
 });
 
 test("the market totals follow a manual trade made while paused", async ({ page, request }) => {
@@ -213,8 +212,10 @@ test("failed requests are reported, not shown as dashes", async ({ page, request
   await page.waitForTimeout(2_000);
 
   const reported = await page.getByText(MESSAGE).allTextContents();
-  // Four requests failed (chart, controls, market totals, picker); each should say so.
-  expect(reported.length + appErrors.length).toBeGreaterThanOrEqual(4);
+  // Both kinds failed (the market totals and the picker's list), and each says so.
+  expect(reported.length).toBeGreaterThanOrEqual(1);
+  expect(appErrors.length).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId("sim-picker")).toHaveAttribute("title", new RegExp(MESSAGE));
 });
 
 test("the connection status recovers when the API comes back", async ({ page, request }) => {

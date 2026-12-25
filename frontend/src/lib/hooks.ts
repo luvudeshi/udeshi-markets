@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { useTerminal } from "./stream/store";
+import { useAwake } from "./visibility";
 
 export interface Polled<T> {
   /** The latest result for the current key (undefined until the first one arrives). */
@@ -30,6 +31,8 @@ const RETRY_MS = 5_000;
  * - A failure is reported to the console and retried (at the polling interval, or after
  *   RETRY_MS for a fetch that does not poll): one dropped request must not leave a panel
  *   empty until the page is reloaded.
+ * - Nothing is fetched while the tab has been hidden for a while (see visibility.ts); it
+ *   fetches once when the tab is shown again.
  */
 export function usePoll<T>(
   key: string | null,
@@ -46,10 +49,11 @@ export function usePoll<T>(
   const delayAfter = useEffectEvent((data: T) =>
     typeof interval === "function" ? interval(data) : interval,
   );
+  const awake = useAwake();
   const retryAfter = typeof interval === "number" ? Math.min(interval, RETRY_MS) : RETRY_MS;
 
   useEffect(() => {
-    if (key === null) return;
+    if (key === null || !awake) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = async () => {
@@ -77,7 +81,7 @@ export function usePoll<T>(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [key, version, generation, retryAfter]);
+  }, [key, version, generation, retryAfter, awake]);
 
   const refresh = useCallback(() => setGeneration((value) => value + 1), []);
   const current = state.key === key;

@@ -34,6 +34,7 @@ export type Strategy = AgentOut["strategy"];
 export type PositionOut = Schemas["PositionOut"];
 export type OrderReportOut = Schemas["OrderReportOut"];
 export type NewsOut = Schemas["NewsOut"];
+export type EventOut = Schemas["EventOut"];
 
 export type AnalyticsOut = Schemas["AnalyticsOut"];
 export type MarketMetrics = Schemas["MarketMetrics"];

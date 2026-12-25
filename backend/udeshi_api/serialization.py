@@ -199,14 +199,30 @@ def open_order_out(order: Order, symbol: str, fmt: PriceFormat) -> OpenOrderOut:
     )
 
 
-def recent_bars(bars: Sequence[Bar], base_width: int, factor: int, limit: int) -> list[Bar]:
-    """The ``limit`` most recent bars ``factor`` times wider than the contiguous base bars.
-    Costs O(limit * factor), however long the history: only the needed tail is aggregated."""
+def recent_bars(
+    bars: Sequence[Bar],
+    base_width: int,
+    factor: int,
+    limit: int,
+    *,
+    since: int | None = None,
+    forming: Bar | None = None,
+) -> list[Bar]:
+    """The ``limit`` most recent bars ``factor`` times wider than the contiguous base bars; with
+    ``since``, only from the one that contains that time on. ``forming`` is the base bar still
+    open, which then counts as the newest base bar. Costs O(limit * factor), however long the
+    history: only the needed tail is aggregated."""
     if limit < 1:
         raise ValueError("limit must be at least 1")
-    first = max(0, len(bars) - (limit + 1) * factor)
-    merged = aggregate_bars(bars[first:], base_width, factor)
-    if first > 0 and bars[first].start % (base_width * factor) != 0:
+    width = base_width * factor
+    earliest = 0 if since is None else since // width * width
+    # Base bars are contiguous from time zero, so a bar's index is its start / its width.
+    first = max(len(bars) - (limit + 1) * factor, earliest // base_width)
+    tail = list(bars[first:])
+    if forming is not None and forming.start >= earliest:
+        tail.append(forming)
+    merged = aggregate_bars(tail, base_width, factor)
+    if merged and tail[0].start % width != 0:
         merged = merged[1:]  # Its earlier base bars were cut off by the slice.
     return merged[-limit:]
 

@@ -228,3 +228,19 @@ def test_recent_bars_equals_the_tail_of_the_full_aggregation() -> None:
             full = aggregate_bars(bars, 10, factor)
             for limit in range(1, 9):
                 assert recent_bars(bars, 10, factor, limit) == full[-limit:], (count, factor)
+
+
+def test_recent_bars_since_a_time_and_with_the_forming_bar() -> None:
+    bars = [_bar(10 * i, 100 + i % 7, i % 3) for i in range(23)]
+    forming = _bar(230, 111, 4)
+    for factor in range(1, 6):
+        full = aggregate_bars([*bars, forming], 10, factor)
+        assert recent_bars(bars, 10, factor, 100, forming=forming) == full
+        for since in range(0, 260, 5):
+            expected = [bar for bar in full if bar.start + 10 * factor > since]
+            for limit in (1, 3, 100):
+                got = recent_bars(bars, 10, factor, limit, since=since, forming=forming)
+                assert got == expected[-limit:], (factor, since, limit)
+    first = _bar(0, 100, 1)
+    assert recent_bars([], 10, 5, 3, forming=first) == [first]
+    assert recent_bars(bars, 10, 1, 100, since=1_000) == []

@@ -2,6 +2,7 @@
  * A typed client for the REST API (docs/api.md). It only moves data: every number it returns
  * was computed by the backend.
  */
+import type { StreamFocus } from "./stream/connection";
 import type {
   AgentDetailOut,
   AgentOut,
@@ -40,6 +41,13 @@ export class ApiError extends Error {
 }
 
 export type Lifecycle = "start" | "pause" | "resume" | "stop" | "reset";
+
+/** Which bars to ask for: the ``limit`` most recent, only from the one starting at ``after`` on
+ * if given. */
+export interface HistoryOptions {
+  limit: number;
+  after?: number;
+}
 
 type Query = Record<string, string | number | undefined | null>;
 
@@ -93,7 +101,7 @@ export interface Api {
     simulationId: string,
     symbol: string,
     intervalSeconds: number,
-    limit: number,
+    options: HistoryOptions,
   ): Promise<BarOut[]>;
   myOrders(simulationId: string, symbol: string): Promise<OpenOrderOut[]>;
   submitOrder(simulationId: string, symbol: string, order: OrderIn): Promise<OrderOut>;
@@ -115,8 +123,8 @@ export interface Api {
   runsCsvUrl(id: string): string;
   summaryCsvUrl(id: string): string;
   compareCsvUrl(a: string, pointA: number, b: string, pointB: number): string;
-  /** The simulation's WebSocket stream (all symbols). */
-  streamUrl(simulationId: string): string;
+  /** The simulation's WebSocket stream, in the compact format (docs/api.md). */
+  streamUrl(simulationId: string, focus: StreamFocus): string;
 }
 
 export function createApi(baseUrl: string): Api {
@@ -166,11 +174,13 @@ export function createApi(baseUrl: string): Api {
       get(`${symbolPath(symbol)}/orderbook`, { ...sim(simulationId), depth }),
     trades: (simulationId, symbol, limit) =>
       get(`${symbolPath(symbol)}/trades`, { ...sim(simulationId), limit }),
-    history: (simulationId, symbol, intervalSeconds, limit) =>
+    history: (simulationId, symbol, intervalSeconds, { limit, after }) =>
       get(`${symbolPath(symbol)}/history`, {
         ...sim(simulationId),
         interval_seconds: intervalSeconds,
         limit,
+        after_seconds: after,
+        current: "true", // With the bar still forming, as the stream has it.
       }),
     myOrders: (simulationId, symbol) => get(`${symbolPath(symbol)}/orders`, sim(simulationId)),
     submitOrder: (simulationId, symbol, order) =>
@@ -195,7 +205,8 @@ export function createApi(baseUrl: string): Api {
     summaryCsvUrl: (id) => url(`/api/experiments/${id}/summary.csv`),
     compareCsvUrl: (a, pointA, b, pointB) =>
       url("/api/experiments/compare.csv", compareQuery(a, pointA, b, pointB)),
-    streamUrl: (simulationId) =>
-      `${root.replace(/^http/, "ws")}/api/simulations/${simulationId}/stream`,
+    streamUrl: (simulationId, { symbol, intervalSeconds }) =>
+      `${root.replace(/^http/, "ws")}/api/simulations/${simulationId}/stream` +
+      queryString({ format: 2, focus: symbol, interval_seconds: intervalSeconds }),
   };
 }
