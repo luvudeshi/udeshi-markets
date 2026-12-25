@@ -19,19 +19,39 @@ allows `http://localhost:3000` and `http://127.0.0.1:3000`).
 
 | Route | Contents |
 | --- | --- |
-| `/` | The terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the simulation picker, the state, the simulated clock, the lifecycle buttons, the speed and the configuration dialog. |
+| `/` | The terminal: market overview and news · price chart and leaderboard · order book with depth, and the trade tape or order entry. The top bar holds the next thing to do (start, pause, resume or reset), a step, the simulated clock and state, the speed, the configuration dialog, and a menu for the rest. |
 | `/experiments` | The experiment dashboard: create experiments (with sweeps), follow their progress, inspect each metric's distribution per sweep point, and compare two points with Welch's t-test. |
 
-From the `lg` breakpoint (1024 px) up, the terminal tiles the viewport in three columns, and
-each panel scrolls on its own. Below it, the panels stack and the page scrolls.
-
 ![The terminal](images/terminal.png)
+
+### Layouts
+
+The terminal always fits the window, and each panel scrolls on its own; there is no page scroll
+to get caught in. What is in view depends on the width:
+
+| Width | Layout |
+| --- | --- |
+| Below 768 px | Symbol chips, the chart, then one panel at a time behind the tabs Book / Tape / Trade / Agents / News. Speed, step, new simulation and the way to the experiments move into the menu, which opens as a sheet. |
+| 768–1023 px | Symbol chips; chart and book side by side; under them one of Agents / News / Markets, and the tape or the ticket. |
+| 1024–1759 px | Three columns: markets and news, chart and leaderboard, book and (in tabs) tape or ticket. |
+| From 1760 px | The tape gets a fourth column, and the ticket stays in view under the book. |
+
+`components/shell/view-store.ts` holds which panels are in front. `useView.getState().show("trade")`
+brings the ticket forward on any layout. CSS decides what is visible, so the server's first
+paint is right at every width; a panel that is not in front is also wrapped in React's
+`<Activity mode="hidden">`, which keeps its state (a half-typed order) and stops its rendering
+and polling.
+
+On a touch screen, or below 768 px, controls are at least 44 px and inputs use 16 px text (iOS
+zooms the page into smaller ones): the `touch:` variant in `globals.css`.
+
+<img src="images/terminal-phone.png" alt="The terminal on a phone" width="300">
 
 ## Panels
 
 | Panel | Files | What it shows |
 | --- | --- | --- |
-| Top bar | `components/controls/` | Simulation picker, state, simulated clock and progress, start / pause / resume / step / stop / reset, speed, and the configuration dialog (run settings, agent counts, market environment, the ACME/NOVA pair). With no simulation on the server, an overlay offers a quick start. |
+| Top bar | `components/controls/` | One main button (start, pause, resume or reset, whichever the state calls for), step, simulated clock, state, and speed, with the run's progress along the bar's lower edge. The menu holds the simulation picker, reset, stop and delete. The configuration dialog has run settings, agent counts, market environment and the ACME/NOVA pair. A finished run is announced under the bar, with its trades and best result. With no simulation on the server, an overlay offers a quick start. |
 | Markets | `components/overview/` | Last price, change from the reference price, volume and volatility per hour for every symbol (selecting one points the other panels at it), the selected market's quote and session, and the totals of agents, trades and volume. |
 | Chart | `components/chart/` | Candles at 1 s to 5 m (only intervals the backend can aggregate to), a volume pane, every recent trade as a dot at its exact time and price, news markers, and the hidden fundamental value as a dashed line. All times are simulated. |
 | Order book | `components/book/` | Best bid, ask, mid and spread; the ladder (price, quantity, orders, cumulative quantity) with depth bars; a depth chart. |
@@ -127,8 +147,8 @@ plot).
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Units | Vitest (`npm test`) | The stream reducer (snapshot replacement, per-symbol updates, caps, unknown symbols), the connection (batching, backoff, final close codes, deleted simulations, `stop()`), formatting. |
-| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `screenshots.spec.ts` regenerates the images in this document (`SCREENSHOTS=1`). |
+| Units | Vitest (`npm test`) | The stream reducer (snapshot replacement, per-symbol updates, caps, unknown symbols), the connection (batching, backoff, final close codes, deleted simulations, `stop()`), formatting, and the shared interface pieces (roving focus, flashes, toasts, panel switching). |
+| End to end | Playwright (`npx playwright test`) | The real backend and a production build. Tests create a market through the API, start it, pause it and step it by a fixed number of events, so what the page shows is deterministic. They then check the values on screen against the REST API, and drive the controls, the order ticket and the experiment dashboard. `regressions.spec.ts` keeps every bug the review reproduced, with failures injected at the network layer (`page.route`) where needed. `layout.spec.ts` checks the shell at 375 to 1920 px: everything in view, 44 px targets on a phone, a bar that does not move while loading, keyboard and focus behaviour, reduced motion, and axe's WCAG A and AA rules on both pages. `screenshots.spec.ts` regenerates the images in this document and the link preview (`SCREENSHOTS=1`). |
 | Static | ESLint (Next's core-web-vitals and TypeScript rules, no warnings), `tsc --strict` with `noUncheckedIndexedAccess`, Prettier | |
 
 Playwright's configuration (`frontend/playwright.config.ts`) starts the API with `uv run` from
@@ -142,14 +162,60 @@ at a time: they share one backend, and the terminal opens the most recent simula
   * near-black panels separated by 1 px rules;
   * green for bids and buying;
   * red for asks and selling;
-  * amber for focus and selection;
+  * amber for focus, selection and the one main action of a view (solid);
   * blue for information.
+
+  Text is at least 5.3:1 against a panel (`text` 14.8:1, `muted` 7.7:1, `faint` 5.3:1), and
+  input outlines 3.3:1. `rule` is for lines and dots only.
 * **Type.** IBM Plex Sans for text, IBM Plex Mono with tabular figures for every number.
-  Numbers are right-aligned and use the instrument's tick decimals. Labels are small caps.
-* **Density.** Dense tables with rows about 18 px high, thin headers, and no cards, shadows or
-  gradients.
-* **Fonts are self-hosted** from npm packages, so builds need no network access beyond the
-  package registry.
+  Numbers are right-aligned and use the instrument's tick decimals. Four sizes: 11 px labels
+  and notes, 12 px data, 13 px figures, and 18 px for the midprice, the largest number on
+  screen. Nothing is smaller, and the first three grow by about a pixel on a monitor of 1920 px
+  or more. Panel names are in sentence case, field labels in small caps.
+* **Density.** Dense tables with rows of 19–22 px (24 px with a finger, 44 px where a row can be
+  tapped), thin headers, and no cards or gradients.
+* **Motion says what changed.** A price flashes green or red as it moves, a size flashes grey,
+  depth bars slide to their new length, a new trade fades in, and a news item that arrives while
+  you watch keeps an amber edge for 4 s. `useFlash` (`components/ui/useFlash.ts`) runs outside
+  React, at most once per 250 ms per cell. All of it stops above 20x speed and when the system
+  asks for reduced motion.
+* **Loading holds its place.** Every control in the bar has its slot before the first answer,
+  and panels show rows of the final height until the snapshot arrives.
+* **Keyboard.** A group of options, a set of tabs or a table is one Tab stop, and the arrow keys
+  move inside it (`components/ui/roving.ts`). Moving selects a tab; elsewhere Enter or Space
+  does. Dialogs, the menu and the agent detail are native `<dialog>` and popover elements, so
+  the page behind a dialog is inert, Escape closes them and focus returns to where it was.
+* **Fonts are self-hosted**: the latin subsets of two weights per family, from npm packages
+  through `next/font`, so builds need no network access beyond the package registry.
+* **Link preview.** `src/app/opengraph-image.png` is a screenshot of the terminal, regenerated
+  with the documentation's (`SCREENSHOTS=1`). `UDESHI_SITE_URL` sets the address its tags point
+  to; on Vercel the production domain is used by default.
+
+### Shared pieces
+
+| | |
+| --- | --- |
+| `toast({ title, tone, detail? })` | A short message over the page, from anywhere. Tones: `info`, `success`, `warning`, `error` (announced at once). Hovering keeps it. |
+| `useFlash(value, tone?)` | A ref that flashes its element when the value changes. |
+| `useDirection(value)` | Which way a value last moved. |
+| `useRoving({ keys, current, orientation, onMove })` | Arrow-key focus for a group. |
+| `SkeletonRows` | Placeholder rows of a given height. |
+
+### Loading, measured
+
+Production builds before and after the redesign, on an emulated slow 4G link (1.6 Mbit/s, 150 ms)
+with a 4x slower CPU, headless Chromium, a local API, the median of five loads, run twice:
+
+| 1440 x 900 | Before | After |
+| --- | --- | --- |
+| First contentful paint | 604–616 ms | 704 ms |
+| Order book on screen | 3.6 s | 3.7 s |
+| Layout shift (CLS), first 3 s of live data included | 0.073–0.149 | 0.066–0.069 |
+| JavaScript, compressed | 223 KB | 229 KB |
+| Fonts | 113 KB | 78 KB |
+
+Preloading the fonts costs the first paint about 0.1 s and saves the later swap. What shift is
+left comes from the book and the tape moving with the market, not from the page loading.
 
 ## Limitations
 
