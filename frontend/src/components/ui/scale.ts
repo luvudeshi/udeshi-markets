@@ -1,6 +1,6 @@
 /**
- * Rendering geometry for the distribution chart: axis ticks and the horizontal spread of the
- * run dots. Pixel placement only; the values plotted are the backend's.
+ * Rendering geometry for the charts drawn here: axis ticks, and the horizontal spread of an
+ * experiment's run dots. Pixel placement only; the values plotted are the backend's.
  */
 
 export interface Axis {

@@ -9,7 +9,7 @@ export default function ExperimentsPage() {
   return (
     <div className="flex h-dvh flex-col">
       <TopBar />
-      <main className="min-h-0 flex-1 overflow-auto">
+      <main className="min-h-0 flex-1 overflow-y-auto">
         <h1 className="sr-only">Experiments</h1>
         <ExperimentDashboard />
       </main>

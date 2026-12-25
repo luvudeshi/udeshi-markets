@@ -6,6 +6,7 @@ import { Button, Field, Select, TextInput } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import type { ExperimentIn, ExperimentOut } from "@/lib/types";
 
+import { settingName } from "./format";
 import { ErrorNote, SubHeading } from "./parts";
 
 /** Settings a sweep can vary (ExperimentIn.sweep paths), with how the form labels them. */
@@ -21,6 +22,7 @@ export const SWEEP_PATHS = [
   "environment.news_impact",
   "environment.shocks_per_hour",
   "environment.liquidity_shocks_per_hour",
+  "order_latency_ns",
 ] as const;
 type SweepPath = (typeof SWEEP_PATHS)[number];
 const MAX_SWEEPS = 5; // ExperimentIn.sweep allows five settings.
@@ -123,9 +125,10 @@ function buildRequest(
   for (const row of sweeps) {
     const parts = row.values.split(/[\s,;]+/).filter((part) => part !== "");
     const parsed = parts.map(Number);
-    if (parsed.length === 0) return { problem: `Sweep ${row.path}: give at least one value` };
+    if (parsed.length === 0)
+      return { problem: `${settingName(row.path)}: give at least one value` };
     if (parsed.some((value) => !Number.isFinite(value))) {
-      return { problem: `Sweep ${row.path}: values must be numbers, separated by commas` };
+      return { problem: `${settingName(row.path)}: values must be numbers, separated by commas` };
     }
     sweep[row.path] = parsed;
   }
@@ -230,11 +233,11 @@ export function ExperimentForm({ onCreated }: { onCreated: (experiment: Experime
         <div className="grid grid-cols-3 items-end gap-2">{MARKET_FIELDS.map(field)}</div>
       </div>
       <div className="flex flex-col gap-2">
-        <SubHeading>Sweep</SubHeading>
+        <SubHeading>Settings to vary</SubHeading>
         {sweeps.length === 0 && (
           <p className="text-data leading-4 text-muted">
-            No sweep: one point. Add settings to vary; every combination of their values becomes a
-            point, each run with the same seeds.
+            Add a setting and the values to try, such as 2, 5, 15. Each value (or combination) is
+            run with the same seeds, so only the setting differs.
           </p>
         )}
         {sweeps.map((row, index) => (
@@ -252,7 +255,7 @@ export function ExperimentForm({ onCreated }: { onCreated: (experiment: Experime
             >
               {SWEEP_PATHS.map((path) => (
                 <option key={path} value={path} disabled={path !== row.path && used.has(path)}>
-                  {path}
+                  {path === "order_latency_ns" ? "Order delay (ns)" : settingName(path)}
                 </option>
               ))}
             </Select>
@@ -286,7 +289,7 @@ export function ExperimentForm({ onCreated }: { onCreated: (experiment: Experime
               setNextRow((value) => value + 1);
             }}
           >
-            + Add sweep
+            + Add a setting
           </Button>
         </div>
       </div>

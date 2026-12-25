@@ -8,19 +8,20 @@ import { useApi } from "@/lib/api-context";
 import { usePoll } from "@/lib/hooks";
 import type { ExperimentOut } from "@/lib/types";
 
+import { AnswerPanel } from "./AnswerPanel";
 import { DistributionChart } from "./DistributionChart";
 import { fmtClock, isActive, metricLabel, pointName } from "./format";
 import { COMPACT_SELECT, ErrorNote, Progress, StatusBadge } from "./parts";
+import { questionOf } from "./questions";
 import { PointsTable, SummaryTable } from "./tables";
 
-const PREFERRED_METRIC = "spread_bps";
+const DEFAULT_METRIC = "spread_bps";
 const LINK =
   "inline-flex h-6 items-center touch:h-11 touch:px-3 rounded-[2px] border border-line-strong bg-raised px-2 text-data font-medium text-text hover:bg-hover";
 
-/** The right-hand side. On wide screens: a header across, then two rows of two panels that
- * fill the window. Narrower: one column of panels that scrolls, so no table is cut short. */
-export const DETAIL_GRID =
-  "grid min-h-0 auto-rows-max grid-cols-1 content-start gap-px lg:overflow-y-auto 2xl:auto-rows-auto 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] 2xl:grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)] 2xl:content-stretch 2xl:overflow-hidden";
+/** The answer and a header across, then two columns of panels where there is room for them. */
+const DETAIL_GRID =
+  "grid auto-rows-max grid-cols-1 content-start gap-px 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]";
 
 /**
  * One experiment: progress and actions, the distribution of a chosen metric across its points,
@@ -29,11 +30,13 @@ export const DETAIL_GRID =
 export function ExperimentDetail({
   experiment,
   compare,
+  onAsked,
   onChanged,
   onDeleted,
 }: {
   experiment: ExperimentOut;
   compare: ReactNode;
+  onAsked: (experiment: ExperimentOut) => void;
   onChanged: () => void;
   onDeleted: () => void;
 }) {
@@ -54,6 +57,8 @@ export function ExperimentDetail({
     `${current.status}:${current.runs_done}`,
   );
 
+  // A question is about one metric; anything else starts with the spread.
+  const preferred = questionOf(experiment)?.metric ?? DEFAULT_METRIC;
   const [chosenMetric, setChosenMetric] = useState<string | null>(null);
   const [selectedPoint, setSelectedPoint] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -65,9 +70,9 @@ export function ExperimentDetail({
   const metric =
     chosenMetric !== null && metrics.includes(chosenMetric)
       ? chosenMetric
-      : metrics.includes(PREFERRED_METRIC)
-        ? PREFERRED_METRIC
-        : (metrics[0] ?? PREFERRED_METRIC);
+      : metrics.includes(preferred)
+        ? preferred
+        : (metrics[0] ?? preferred);
   const point = points.find((p) => p.point === selectedPoint) ?? points[0];
 
   async function act(action: () => Promise<unknown>, after: () => void) {
@@ -130,6 +135,13 @@ export function ExperimentDetail({
 
   return (
     <div className={DETAIL_GRID} data-testid="experiment-detail" data-id={id}>
+      <AnswerPanel
+        experiment={current}
+        points={points}
+        runs={runs.data ?? []}
+        metric={metric}
+        onAsked={onAsked}
+      />
       <Panel
         title="Experiment"
         actions={actions}
@@ -153,10 +165,10 @@ export function ExperimentDetail({
             status={current.status}
             className="w-52"
           />
-          <Stat label="Points" value={String(current.points)} />
-          <Stat label="Runs / point" value={String(current.request.runs ?? "—")} />
+          <Stat label="Settings tried" value={String(current.points)} />
+          <Stat label="Runs each" value={String(current.request.runs ?? "—")} />
           <Stat label="Duration" value={`${current.request.duration_seconds ?? "—"} s`} />
-          <Stat label="Seeds" value={`${current.request.base_seed ?? 1} + k`} />
+          <Stat label="First seed" value={String(current.request.base_seed ?? 1)} />
           <Stat label="Created" value={fmtClock(current.created_at)} />
           <Stat label="Finished" value={fmtClock(current.finished_at)} />
         </div>
@@ -171,7 +183,7 @@ export function ExperimentDetail({
       <Panel
         title="Distribution"
         testId="distribution-panel"
-        className="h-[400px] 2xl:h-auto"
+        className="h-[400px]"
         actions={
           <select
             aria-label="Metric"
@@ -202,7 +214,7 @@ export function ExperimentDetail({
           />
         )}
       </Panel>
-      <Panel title="Points" className="md:max-2xl:max-h-[320px]">
+      <Panel title="Settings tried" className="md:max-h-[400px]">
         <PointsTable
           points={points}
           metric={metric}
@@ -212,11 +224,11 @@ export function ExperimentDetail({
       </Panel>
       <Panel
         title={point === undefined ? "Summary" : `Summary · ${pointName(point)}`}
-        className="md:max-2xl:max-h-[600px]"
+        className="md:max-h-[600px]"
       >
         <SummaryTable point={point} metric={metric} onSelectMetric={setChosenMetric} />
       </Panel>
-      {compare}
+      {current.points > 1 && compare}
     </div>
   );
 }
