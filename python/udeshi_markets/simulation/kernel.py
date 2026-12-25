@@ -4,7 +4,8 @@ A Simulation owns one C++ Exchange, an event queue ordered by (simulated time, s
 participants, and a market recorder. Processing an event advances simulated time to the event's
 timestamp; nothing reads the wall clock, so a run is a pure function of its configuration, its
 participants and any external inputs (such as manual orders submitted through the API, which
-are folded into the run's digest like every other event).
+are folded into the run's digest like every other event, and recorded so that the run can be
+replayed: see inputs.py).
 
 Each processed event and its outcome are hashed into a running BLAKE2b digest, so two runs can
 be compared for exact equality without storing their event logs.
@@ -32,6 +33,7 @@ from udeshi_markets._engine import (
     MarketStatistics,
     Order,
     OrderStatus,
+    OrderType,
     RestingCancel,
     Side,
     SubmitResult,
@@ -52,6 +54,15 @@ from udeshi_markets.simulation.events import (
     ScheduledEvent,
     Wakeup,
     require_int,
+)
+from udeshi_markets.simulation.inputs import (
+    MAX_RECORDED_INPUTS,
+    ExternalEvent,
+    LiquidityEvent,
+    NewsEvent,
+    RecordedInput,
+    ShockEvent,
+    VolatilityEvent,
 )
 from udeshi_markets.simulation.participant import (
     CancelReport,
@@ -139,7 +150,9 @@ class SimulationSummary:
 
 
 # Digest record kinds.
-_ORDER, _CANCEL, _WAKEUP, _END, _NEWS = 1, 2, 3, 4, 5
+_ORDER, _CANCEL, _WAKEUP, _END, _NEWS, _EXTERNAL = 1, 2, 3, 4, 5, 6
+# External events by type, within an _EXTERNAL record.
+_EXTERNAL_NEWS, _EXTERNAL_SHOCK, _EXTERNAL_LIQUIDITY, _EXTERNAL_VOLATILITY = 1, 2, 3, 4
 # Their encodings: little-endian, starting with the kind and the simulated time.
 _pack_order = struct.Struct("<Bq18q").pack
 _pack_trade = struct.Struct("<6q").pack
@@ -381,6 +394,8 @@ class Simulation:
         self._orders_submitted = 0
         self._orders_rejected = 0
         self._cancels_requested = 0
+        self._inputs: list[RecordedInput] = []
+        self._inputs_complete = True
         self._dirty: set[int] = set()
         self._pending_trades: list[PublicTrade] = []
         self._pending_bars: list[Bar] = []
@@ -569,6 +584,7 @@ class Simulation:
         self._require_external_action(participant_id, "submit an order")
         if not isinstance(intent, OrderIntent):
             raise TypeError(f"expected an OrderIntent, not {type(intent).__name__}")
+        self._record_input(OrderArrival(participant_id, intent))
         with self._failing_on_error():
             report = self._execute_order(participant_id, intent)
             self._after_progress()
@@ -578,8 +594,30 @@ class Simulation:
         """Processes a cancel immediately at the current simulated time (manual trading)."""
         self._require_external_action(participant_id, "cancel an order")
         _check_cancel_target(instrument, order_id)
+        self._record_input(CancelArrival(participant_id, instrument, order_id))
         with self._failing_on_error():
             report = self._execute_cancel(participant_id, instrument, order_id)
+            self._after_progress()
+        return report
+
+    def apply_event(self, event: ExternalEvent) -> OrderReport | None:
+        """Applies an external event to the market immediately, at the current simulated time.
+        Returns the forced order's report for a LiquidityEvent, else None. Needs a market
+        environment; raises ExternalJumpError, before anything changes, for a jump too far."""
+        self._require_outside_callbacks("apply an event")
+        self._require(_ACTIVE, "apply an event")
+        environment = self._environment
+        if environment is None:
+            raise SimulationStateError("this simulation has no market environment")
+        if not isinstance(event, ExternalEvent):
+            raise TypeError(f"expected an ExternalEvent, not {type(event).__name__}")
+        if not isinstance(event, VolatilityEvent):
+            require_int("instrument", event.instrument, 0, self._exchange.instrument_count - 1)
+        if isinstance(event, NewsEvent | ShockEvent):
+            environment.check_jump(event.instrument, event.impact)
+        self._record_input(event)
+        with self._failing_on_error():
+            report = self._execute_external(environment, event)
             self._after_progress()
         return report
 
@@ -650,6 +688,20 @@ class Simulation:
         if limit < 0:
             raise ValueError("limit must be non-negative")
         return list(self._news)[max(0, len(self._news) - limit) :]
+
+    @property
+    def inputs(self) -> tuple[RecordedInput, ...]:
+        """Every external input so far (the first MAX_RECORDED_INPUTS), in order."""
+        return tuple(self._inputs)
+
+    @property
+    def inputs_complete(self) -> bool:
+        """False once there were more inputs than are recorded, so ``replay`` cannot work."""
+        return self._inputs_complete
+
+    @property
+    def events_processed(self) -> int:
+        return self._events_processed
 
     @property
     def pending_events(self) -> int:
@@ -900,6 +952,47 @@ class Simulation:
             if participant is not self._environment:
                 self._callback(participant.on_news, self._contexts[pid], news)
 
+    def _record_input(self, action: OrderArrival | CancelArrival | ExternalEvent) -> None:
+        if len(self._inputs) < MAX_RECORDED_INPUTS:
+            self._inputs.append(RecordedInput(self._now, self._events_processed, action))
+        else:
+            self._inputs_complete = False
+
+    def _execute_external(
+        self, environment: MarketEnvironment, event: ExternalEvent
+    ) -> OrderReport | None:
+        """The event is digested before its effects, which add records of their own (the news
+        delivered, the forced order), so a visitor's event never looks like a natural one."""
+        report = None
+        if isinstance(event, NewsEvent):
+            self._digest_external(_EXTERNAL_NEWS, event.instrument, impact=event.impact)
+            environment.apply_jump(event.instrument, event.impact)
+            environment.news_published += 1
+            self._deliver_news(
+                News(self._now, event.instrument, event.impact, event.headline, external=True)
+            )
+        elif isinstance(event, ShockEvent):
+            self._digest_external(_EXTERNAL_SHOCK, event.instrument, impact=event.impact)
+            environment.apply_jump(event.instrument, event.impact)
+            environment.shocks += 1
+        elif isinstance(event, LiquidityEvent):
+            self._digest_external(
+                _EXTERNAL_LIQUIDITY, event.instrument, event.side.value, event.quantity
+            )
+            report = self._execute_order(
+                environment.participant_id,
+                OrderIntent(
+                    event.instrument, event.side, event.quantity, order_type=OrderType.MARKET
+                ),
+            )
+            environment.liquidity_shocks += 1
+        else:
+            self._digest_external(_EXTERNAL_VOLATILITY, event.duration_ns)
+            environment.force_volatility(
+                self._contexts[environment.participant_id], event.duration_ns
+            )
+        return report
+
     def _callback(self, call: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> None:
         self._callback_depth += 1  # A counter, not a flag: callbacks can nest.
         try:
@@ -950,6 +1043,10 @@ class Simulation:
         self._digest.update(struct.pack("<Bqq", _END, self._now, _END_STATE_CODE[state]))
 
     # ---- Digest ---------------------------------------------------------------------------------
+    def _digest_external(self, code: int, *fields: int, impact: float = 0.0) -> None:
+        padded = (*fields, 0, 0, 0)[:3]
+        self._digest.update(struct.pack("<Bqq3qd", _EXTERNAL, self._now, code, *padded, impact))
+
     def _digest_order(
         self,
         participant_id: int,

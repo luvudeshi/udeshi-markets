@@ -336,6 +336,7 @@ def test_news_is_streamed(client: TestClient) -> None:
         "change_percent",
         "sentiment",
         "headline",
+        "source",
     }
     assert item == {"type": "news", **get(client, "/api/news", limit=1_000)[0]}
 

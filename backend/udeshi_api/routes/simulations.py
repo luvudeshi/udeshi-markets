@@ -2,11 +2,14 @@
 
 from fastapi import APIRouter, Response, status
 
-from udeshi_api.configs import market_configs
+from udeshi_api.configs import market_configs, simulation_config
 from udeshi_api.deps import ControlledSimulation, Sessions
 from udeshi_api.errors import ApiError
 from udeshi_api.experiment_schemas import AnalyticsOut
 from udeshi_api.schemas import (
+    EventIn,
+    EventOut,
+    InputsOut,
     MarketIn,
     SimulationCreate,
     SimulationCreatedOut,
@@ -17,9 +20,7 @@ from udeshi_api.schemas import (
 from udeshi_api.settings import Settings
 from udeshi_markets.agents import PopulationConfig
 from udeshi_markets.simulation import (
-    DEFAULT_INSTRUMENTS,
     EnvironmentConfig,
-    InstrumentConfig,
     SimulationConfig,
     seconds,
 )
@@ -29,22 +30,7 @@ router = APIRouter(prefix="/api/simulations", tags=["simulations"])
 
 def _config(body: SimulationCreate, settings: Settings) -> SimulationConfig:
     try:
-        instruments = (
-            DEFAULT_INSTRUMENTS
-            if body.instruments is None
-            else tuple(
-                InstrumentConfig(i.symbol, i.reference_price, i.tick_size) for i in body.instruments
-            )
-        )
-        config = SimulationConfig(
-            instruments=instruments,
-            duration_ns=seconds(body.duration_seconds),
-            seed=body.seed,
-            order_latency_ns=round(body.order_latency_ms * 1_000_000),
-            bar_interval_ns=seconds(body.bar_interval_seconds),
-            initial_cash=body.initial_cash,
-            trade_history_limit=settings.trade_history_limit,
-        )
+        config = simulation_config(body, settings)
     except ValueError as error:
         raise _invalid(str(error)) from error
     per_instrument = -(-config.duration_ns // config.bar_interval_ns)  # Ceiling division.
@@ -160,3 +146,24 @@ async def get_analytics(simulation_id: str, sessions: Sessions) -> AnalyticsOut:
     or a market environment). Live sampling happens as the runner advances: markouts are read at
     the first sampling stop at or after their horizon."""
     return sessions.get(simulation_id).analytics()
+
+
+@router.post("/{simulation_id}/events", status_code=status.HTTP_201_CREATED)
+async def cause_event(session: ControlledSimulation, body: EventIn) -> EventOut:
+    """Causes an event in the market at the current simulated time, running or paused: public
+    news, an unannounced shock, a forced market order or a spell of high volatility. The run
+    stays deterministic: the event is digested and recorded (see the inputs endpoint)."""
+    return session.cause(body)
+
+
+@router.get("/{simulation_id}/events")
+async def list_events(simulation_id: str, sessions: Sessions) -> list[EventOut]:
+    """The events visitors caused in this run, oldest first."""
+    return sessions.get(simulation_id).events.all()
+
+
+@router.get("/{simulation_id}/inputs", response_model_exclude_none=True)
+async def get_inputs(simulation_id: str, sessions: Sessions) -> InputsOut:
+    """The configuration, every external input (orders, cancels and events) with its exact
+    position, and the digest. ``python -m udeshi_api.replay`` reproduces the run from it."""
+    return sessions.get(simulation_id).inputs()

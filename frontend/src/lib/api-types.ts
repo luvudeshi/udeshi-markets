@@ -196,6 +196,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Fills
+         * @description Your most recent fills, newest first.
+         */
+        get: operations["list_fills_api_fills_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -241,6 +261,27 @@ export interface paths {
         get: operations["get_market_api_markets__symbol__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/markets/{symbol}/flatten": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Flatten
+         * @description Closes your position with a market order for the whole of it. On a thin book it can fill
+         *     in part (``cancelled_quantity`` is what is left). 409 ``flat`` without a position.
+         */
+        post: operations["flatten_api_markets__symbol__flatten_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -370,6 +411,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Portfolio
+         * @description Your cash, P&L and positions, valued at the current marks.
+         */
+        get: operations["get_portfolio_api_portfolio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Presets
+         * @description Ready-made markets. Post a preset's ``request`` to /api/simulations to create it.
+         */
+        get: operations["list_presets_api_presets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/simulations": {
         parameters: {
             query?: never;
@@ -424,6 +505,53 @@ export interface paths {
          *     the first sampling stop at or after their horizon.
          */
         get: operations["get_analytics_api_simulations__simulation_id__analytics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulations/{simulation_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description The events visitors caused in this run, oldest first.
+         */
+        get: operations["list_events_api_simulations__simulation_id__events_get"];
+        put?: never;
+        /**
+         * Cause Event
+         * @description Causes an event in the market at the current simulated time, running or paused: public
+         *     news, an unannounced shock, a forced market order or a spell of high volatility. The run
+         *     stays deterministic: the event is digested and recorded (see the inputs endpoint).
+         */
+        post: operations["cause_event_api_simulations__simulation_id__events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulations/{simulation_id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Inputs
+         * @description The configuration, every external input (orders, cancels and events) with its exact
+         *     position, and the digest. ``python -m udeshi_api.replay`` reproduces the run from it.
+         */
+        get: operations["get_inputs_api_simulations__simulation_id__inputs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -555,6 +683,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountFillOut */
+        AccountFillOut: {
+            /**
+             * Is Aggressor
+             * @description True if your order removed liquidity.
+             */
+            is_aggressor: boolean;
+            /**
+             * Order Id
+             * @description Your order that traded.
+             */
+            order_id: number;
+            /** Price */
+            price: number;
+            /** Quantity */
+            quantity: number;
+            /**
+             * Side
+             * @description Your side of the trade.
+             * @enum {string}
+             */
+            side: "buy" | "sell";
+            /** Symbol */
+            symbol: string;
+            /** Time Seconds */
+            time_seconds: number;
+            /** Trade Id */
+            trade_id: number;
+        };
         /** AgentDetailOut */
         AgentDetailOut: {
             /** Cash */
@@ -908,6 +1065,31 @@ export interface components {
             /** Metrics */
             metrics: components["schemas"]["ComparisonOut"][];
         };
+        /**
+         * EventOut
+         * @description An event a visitor caused.
+         */
+        EventOut: {
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * @description 1, 2, ... in the order they happened in this run.
+             */
+            id: number;
+            /**
+             * Symbol
+             * @description None for market-wide events.
+             */
+            symbol: string | null;
+            /** Time Seconds */
+            time_seconds: number;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "news" | "shock" | "liquidity" | "volatility";
+        };
         /** ExperimentDetailOut */
         ExperimentDetailOut: {
             /** Created At */
@@ -1070,6 +1252,73 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * InputOut
+         * @description One external input and its position in the run: it happened at ``time_ns``, after exactly
+         *     ``events_processed`` queued events. Only the fields of its type are present.
+         */
+        InputOut: {
+            /** Duration Ns */
+            duration_ns?: number | null;
+            /** Events Processed */
+            events_processed: number;
+            /** Headline */
+            headline?: string | null;
+            /**
+             * Impact
+             * @description Change in the log fundamental value.
+             */
+            impact?: number | null;
+            /** Order Id */
+            order_id?: number | null;
+            /** Order Type */
+            order_type?: ("limit" | "market") | null;
+            /** Price Ticks */
+            price_ticks?: number | null;
+            /** Quantity */
+            quantity?: number | null;
+            /** Self Trade Prevention */
+            self_trade_prevention?: ("allow" | "cancel_resting" | "cancel_incoming") | null;
+            /** Side */
+            side?: ("buy" | "sell") | null;
+            /** Symbol */
+            symbol?: string | null;
+            /** Time In Force */
+            time_in_force?: ("gtc" | "ioc") | null;
+            /** Time Ns */
+            time_ns: number;
+            /** Type */
+            type: ("order" | "cancel") | ("news" | "shock" | "liquidity" | "volatility");
+        };
+        /**
+         * InputsOut
+         * @description Everything needed to reproduce a run so far, and the digest the reproduction must have.
+         */
+        InputsOut: {
+            /**
+             * Complete
+             * @description False once there were more inputs than are recorded.
+             */
+            complete: boolean;
+            /** Digest */
+            digest: string;
+            /** Events Processed */
+            events_processed: number;
+            /**
+             * Inputs
+             * @description Every external input, in order.
+             */
+            inputs: components["schemas"]["InputOut"][];
+            /** @description The effective configuration. */
+            request: components["schemas"]["SimulationCreate"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "created" | "running" | "paused" | "stopped" | "completed" | "failed";
+            /** Time Ns */
+            time_ns: number;
+        };
         /** InstrumentIn */
         InstrumentIn: {
             /** Reference Price */
@@ -1097,6 +1346,26 @@ export interface components {
             price_ticks: number;
             /** Quantity */
             quantity: number;
+        };
+        /**
+         * LiquidityEventIn
+         * @description A forced market order, sent by the market environment.
+         */
+        LiquidityEventIn: {
+            /** Quantity */
+            quantity: number;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "buy" | "sell";
+            /** Symbol */
+            symbol: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "liquidity";
         };
         /** MarketDetailOut */
         MarketDetailOut: {
@@ -1320,6 +1589,29 @@ export interface components {
             /** Trades Without Quote */
             trades_without_quote: number;
         };
+        /**
+         * NewsEventIn
+         * @description Public news: the fundamental value moves and every agent is told.
+         */
+        NewsEventIn: {
+            /**
+             * Change Percent
+             * @description Change of the fundamental value, in percent; at least 0.01 either way.
+             */
+            change_percent: number;
+            /**
+             * Headline
+             * @description Omitted: a headline like the market's own.
+             */
+            headline?: string | null;
+            /** Symbol */
+            symbol: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "news";
+        };
         /** NewsOut */
         NewsOut: {
             /**
@@ -1339,6 +1631,12 @@ export interface components {
              * @enum {string}
              */
             sentiment: "positive" | "negative" | "neutral";
+            /**
+             * Source
+             * @description Whether the market environment or a visitor published it.
+             * @enum {string}
+             */
+            source: "market" | "visitor";
             /** Symbol */
             symbol: string;
             /** Time Seconds */
@@ -1502,6 +1800,58 @@ export interface components {
             /** Leader */
             leader: string;
         };
+        /** PortfolioOut */
+        PortfolioOut: {
+            /** Cash */
+            cash: number;
+            /**
+             * Equity
+             * @description Cash plus positions at the marks.
+             */
+            equity: number;
+            /**
+             * Positions
+             * @description Every market you have traded, including those you are flat in again.
+             */
+            positions: components["schemas"]["PortfolioPositionOut"][];
+            /** Realized Pnl */
+            realized_pnl: number;
+            /**
+             * Total Pnl
+             * @description Equity minus initial cash.
+             */
+            total_pnl: number;
+            /** Unrealized Pnl */
+            unrealized_pnl: number;
+        };
+        /** PortfolioPositionOut */
+        PortfolioPositionOut: {
+            /**
+             * Average Price
+             * @description Average cost. None when flat.
+             */
+            average_price: number | null;
+            /** Bought */
+            bought: number;
+            /**
+             * Market Price
+             * @description The mark: the midprice when both sides are quoted, else the last trade, else the reference price.
+             */
+            market_price: number;
+            /**
+             * Quantity
+             * @description Shares held (negative: short).
+             */
+            quantity: number;
+            /** Realized Pnl */
+            realized_pnl: number;
+            /** Sold */
+            sold: number;
+            /** Symbol */
+            symbol: string;
+            /** Unrealized Pnl */
+            unrealized_pnl: number;
+        };
         /** PositionOut */
         PositionOut: {
             /** Average Price */
@@ -1520,6 +1870,22 @@ export interface components {
             trades: number;
             /** Unrealized Pnl */
             unrealized_pnl: number;
+        };
+        /** PresetOut */
+        PresetOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** @description The body for POST /api/simulations. */
+            request: components["schemas"]["SimulationCreate"];
+            /** Summary */
+            summary: string;
+            /**
+             * Watch
+             * @description What to look at once it runs.
+             */
+            watch: string;
         };
         /** RunOut */
         RunOut: {
@@ -1544,6 +1910,24 @@ export interface components {
              * @description Measured: informational, not a metric.
              */
             wall_seconds: number;
+        };
+        /**
+         * ShockEventIn
+         * @description An unannounced jump of the fundamental value: agents can only infer it.
+         */
+        ShockEventIn: {
+            /**
+             * Change Percent
+             * @description Change of the fundamental value, in percent; at least 0.01 either way.
+             */
+            change_percent: number;
+            /** Symbol */
+            symbol: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "shock";
         };
         /** SimulationCreate */
         SimulationCreate: {
@@ -1823,6 +2207,19 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VolatilityEventIn
+         * @description The volatile regime, held for ``seconds`` of simulated time.
+         */
+        VolatilityEventIn: {
+            /** Seconds */
+            seconds: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "volatility";
         };
     };
     responses: never;
@@ -2206,6 +2603,39 @@ export interface operations {
             };
         };
     };
+    list_fills_api_fills_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Defaults to the active (most recently created) simulation. */
+                simulation_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountFillOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -2279,6 +2709,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarketDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    flatten_api_markets__symbol__flatten_post: {
+        parameters: {
+            query?: {
+                /** @description Defaults to the active (most recently created) simulation. */
+                simulation_id?: string | null;
+            };
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
                 };
             };
             /** @description Validation Error */
@@ -2544,6 +3011,58 @@ export interface operations {
             };
         };
     };
+    get_portfolio_api_portfolio_get: {
+        parameters: {
+            query?: {
+                /** @description Defaults to the active (most recently created) simulation. */
+                simulation_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_presets_api_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetOut"][];
+                };
+            };
+        };
+    };
     list_simulations_api_simulations_get: {
         parameters: {
             query?: never;
@@ -2678,6 +3197,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalyticsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_events_api_simulations__simulation_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cause_event_api_simulations__simulation_id__events_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The simulation's control key, if it is ``controlled``. */
+                "X-Control-Key"?: string | null;
+            };
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewsEventIn"] | components["schemas"]["ShockEventIn"] | components["schemas"]["LiquidityEventIn"] | components["schemas"]["VolatilityEventIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inputs_api_simulations__simulation_id__inputs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsOut"];
                 };
             };
             /** @description Validation Error */

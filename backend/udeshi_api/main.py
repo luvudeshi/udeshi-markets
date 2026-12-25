@@ -9,7 +9,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from udeshi_api.errors import install_error_handlers
 from udeshi_api.experiments import ExperimentService
-from udeshi_api.routes import agents, experiments, health, markets, simulations, stream
+from udeshi_api.routes import (
+    account,
+    agents,
+    experiments,
+    health,
+    markets,
+    presets,
+    simulations,
+    stream,
+)
 from udeshi_api.sessions import SessionManager
 from udeshi_api.settings import Settings
 from udeshi_api.storage import ExperimentStore
@@ -54,6 +63,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         health.router,
         simulations.router,
         markets.router,
+        account.router,
+        presets.router,
         agents.router,
         experiments.router,
         stream.router,

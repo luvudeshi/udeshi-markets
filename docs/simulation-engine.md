@@ -120,10 +120,11 @@ reveal rejected and cancelled orders.
 2. The submitter then receives its `OrderReport`.
 
 **External actions.** `submit_now` and `cancel_now` process an order or cancel immediately at
-the current time. The API uses them for the manual user.
+the current time. The API uses them for the manual user. `apply_event` does the same for events
+that change the market itself (see [External inputs and replay](#external-inputs-and-replay)).
 
 **No re-entrancy.** Every control method (`start`, `pause`, `resume`, `stop`, `reset`, `step`,
-`run_until`, `submit_now`, `cancel_now`) refuses to run from inside any participant callback,
+`run_until`, `submit_now`, `cancel_now`, `apply_event`) refuses to run from inside any participant callback,
 `on_start` and `on_stop` included.
 
 **Scripted participants.** `ScriptedParticipant` replays a fixed list of timed orders and
@@ -177,6 +178,104 @@ a market environment (see [trading-agents.md](trading-agents.md) for its model).
   * `ctx.fundamental_estimate(i)`, for participants granted a signal: a noisy view of the
     current value only.
 
+## External inputs and replay
+
+A visitor can act on a running or paused market in two ways: trade in it, or cause an event with
+`simulation.apply_event(event)` ([`inputs.py`](../python/udeshi_markets/simulation/inputs.py)).
+
+| Event | Effect, at the current simulated time |
+| --- | --- |
+| `NewsEvent(instrument, impact, headline)` | Moves the log fundamental value by `impact` and delivers the news to every participant at once, like the market's own news but with `external=True` for observers. |
+| `ShockEvent(instrument, impact)` | The same jump, announced to nobody. |
+| `LiquidityEvent(instrument, side, quantity)` | A market order from the environment. Returns its report: what the book could not fill is cancelled. |
+| `VolatilityEvent(duration_ns)` | Holds the volatile regime for that long; overlapping ones last until the latest end. The natural regimes keep alternating underneath. |
+
+* **Pairs.** A jump in a leader takes its follower along. A follower's value is its leader's plus
+  a mean-reverting deviation, so a jump in the follower alone goes into the deviation and fades
+  with the pair's half-life (120 s by default).
+* **Limits.** An event needs a market environment and an active simulation. No jump may take a
+  value further than tenfold from where it started (`ExternalJumpError`), so a sequence of
+  events cannot walk prices off without bound. The API adds its own limits: 0.01% to 20% per
+  jump, either way, and 200 events per run.
+
+**How a run with inputs stays deterministic.** An input depends on when somebody clicked, so it
+is not a function of the seed. It is made part of the run instead:
+
+1. **Position.** Every input is recorded with the simulated time and the number of queued events
+   processed before it (`simulation.inputs`). The count is needed because several events can
+   share one instant: the time alone would not say between which two of them the input fell.
+2. **Digest.** An event is folded into the run digest as a record of its own, before the records
+   of its effects. Manual orders and cancels are digested as before. A run without inputs has no
+   such records, so its digest is the one it always had.
+3. **No shared randomness.** Applying an event draws nothing from the environment's random
+   stream. The news, shocks and diffusion the run would have had anyway still happen, at the
+   same times and sizes; a test compares the two paths.
+4. **Replay.** `replay(simulation, inputs, events_processed=…, time=…)` drives a freshly built
+   simulation to each position, applies the input there, and continues to the given position. The
+   digest is then identical, whatever the pacing, pauses and steps of the original were. An input
+   log that does not fit the run raises `ValueError` or gives another digest.
+
+The first 5,000 inputs of a run are recorded. Later ones still happen, but
+`simulation.inputs_complete` turns false and that run can no longer be replayed. A reset starts
+an empty record.
+
+The API serves the record as JSON, and this rebuilds the run from it and compares the digests:
+
+```bash
+curl -s localhost:8000/api/simulations/ID/inputs | uv run python -m udeshi_api.replay
+```
+
+**What an event does to the price.** Measured with `tools/preset_report.py --reaction` in the
+`liquid` preset below. Each run is compared with its twin, the same seed without the event. The
+event comes at 300 s. The table gives the median difference between the two midprices over 10
+seeds and the four instruments that are not followers.
+
+| Difference in midprice, bps, after | 1 s | 10 s | 30 s | 60 s | 120 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| News, +3% | 3 | 13 | 69 | 240 | 360 |
+| Unannounced shock, +3% | 0 | 12 | 64 | 233 | 352 |
+| Forced sale of 200 | -16 | -15 | -15 | -7 | 6 |
+| High volatility for 120 s (absolute) | 0 | 5 | 30 | 45 | 62 |
+
+A +3% change takes one to two simulated minutes to reach the price, and the price then overshoots
+it. News is only slightly faster than a silent shock, because only the fundamental traders react
+to it, and their private signals show them the shock soon anyway. Single paths are noisy: after
+any input the two runs diverge, so a difference of a few bps at 120 s means nothing.
+
+## Market presets
+
+`GET /api/presets` serves five ready-made markets
+([`presets.py`](../backend/udeshi_api/presets.py)). They differ only in settings any simulation
+accepts. `tools/preset_report.py` measures them. The table gives means over 10 seeds, with the
+lowest and highest seed in brackets. Each run is 10 simulated minutes after a 2-minute warm-up,
+sampled every simulated second in all five instruments.
+
+| | `liquid` | `news` | `thin` | `bubble` | `stress` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Levels per side (median) | 6 [6, 7] | 6 [5, 7] | 3 [3, 3] | 7 [6, 8] | 3 [3, 4] |
+| Shares per side (median) | 95 [91, 102] | 85 [80, 95] | 29 [28, 30] | 83 [80, 89] | 27 [25, 29] |
+| A side empty, % of samples | 0.3 [0.0, 0.9] | 11.8 [3.1, 25.7] | 13.5 [12.0, 15.9] | 11.1 [1.3, 16.3] | 33.5 [30.7, 35.9] |
+| Spread, bps (median) | 6.9 [6.7, 7.0] | 7.9 [7.7, 8.0] | 10.8 [10.6, 11.0] | 5.7 [5.3, 6.0] | 9.9 [9.3, 10.4] |
+| Trades per simulated second | 13.2 [10.6, 18.9] | 15.4 [11.3, 21.3] | 7.4 [5.9, 10.0] | 8.2 [6.5, 11.5] | 13.5 [12.3, 16.7] |
+| High-low range of the mid, % | 2.9 [2.0, 4.8] | 7.9 [3.8, 12.3] | 2.7 [2.0, 4.0] | 11.1 [5.5, 13.7] | 4.7 [3.8, 6.5] |
+| Distance from fundamental, bps (mean) | 39 [27, 51] | 83 [40, 193] | 32 [27, 39] | 825 [670, 991] | 69 [48, 87] |
+| News items | 3 [1, 5] | 19 [16, 26] | 3 [1, 5] | 3 [1, 5] | 2 [0, 5] |
+| Forced orders | 0 [0, 1] | 0 [0, 2] | 0 [0, 1] | 0 [0, 1] | 20 [12, 27] |
+| P&L of the market makers | -6,457 [-15,347, -2,068] | -25,518 [-48,806, -12,539] | -2,252 [-3,782, -1,152] | -18,568 [-29,606, -14,907] | -5,275 [-9,236, -2,828] |
+| P&L of the random traders | -2,466 [-5,810, -635] | -8,979 [-19,164, -1,078] | -1,403 [-4,349, 134] | -21,903 [-25,985, -15,888] | -4,219 [-6,519, -1,251] |
+| P&L of the momentum traders | 58 [-668, 626] | 619 [-1,383, 4,370] | -546 [-1,169, 164] | 40,417 [30,794, 53,791] | -2,995 [-5,016, -907] |
+| P&L of the fundamental traders | 8,915 [2,169, 18,655] | 34,384 [16,366, 68,859] | 4,225 [1,935, 8,252] | — | 12,563 [7,179, 17,378] |
+
+* `liquid`: 20 random traders, 15 market makers, 5 momentum, 5 fundamental and 1 pairs trader in
+  the default environment. This is the default quick start.
+* `news`: the same with 10 fundamental traders, 30 news items an hour per instrument with a mean
+  impact of 2%, and no unannounced shocks. NOVA follows ACME and has no news of its own.
+* `thin`: the default population of 26 agents.
+* `bubble`: 40 momentum traders, 20 random, 10 market makers and nobody with a private signal of
+  the value.
+* `stress`: 3 market makers, 25 random, 15 momentum, 5 fundamental and 1 pairs trader, with three
+  times the default volatility and 120 forced orders an hour.
+
 ## Determinism
 
 * **Run digest.** Every processed event and its complete outcome are folded into a BLAKE2b
@@ -188,7 +287,7 @@ a market environment (see [trading-agents.md](trading-agents.md) for its model).
 
   Records have fixed sizes, and wakeup tags are length-prefixed, so different runs cannot
   produce the same byte stream. Two runs are identical exactly when their digests match. Manual
-  API orders are hashed like any other event. A golden digest for a fixed multi-participant scenario is pinned in the
+  API orders and external events are hashed like any other event. A golden digest for a fixed multi-participant scenario is pinned in the
   tests and checked on Linux and macOS in CI.
 * **Random numbers** ([`rng.py`](../python/udeshi_markets/simulation/rng.py), with the arithmetic
   in [`random.hpp`](../engine/include/udeshi/random.hpp)).

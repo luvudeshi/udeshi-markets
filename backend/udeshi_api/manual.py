@@ -17,6 +17,9 @@ from udeshi_markets.simulation import (
 MANUAL_TRADER_ID = 1_000_000
 """Participant id of the API user. Simulated agents use ids below this."""
 
+FILLS_KEPT = 1_000
+"""Most recent fills kept for the API user."""
+
 
 class ManualTrader(Participant):
     """The API user's participant. It trades only through the API (``submit_now``)."""
@@ -24,7 +27,7 @@ class ManualTrader(Participant):
     def __init__(self) -> None:
         super().__init__(MANUAL_TRADER_ID, "manual")
         self.open_orders: dict[int, int] = {}  # Resting order id -> instrument.
-        self.recent_fills: deque[Fill] = deque(maxlen=1_000)
+        self.recent_fills: deque[Fill] = deque(maxlen=FILLS_KEPT)
         self.history: deque[OrderReport] = deque(maxlen=1_000)
         self.orders_submitted = 0  # Every processed submission produces exactly one report.
         self.fills = 0

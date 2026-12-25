@@ -23,6 +23,8 @@ from udeshi_api.schemas import (
     NewsOut,
     OpenOrderOut,
     OrderReportOut,
+    PortfolioOut,
+    PortfolioPositionOut,
     PositionOut,
     StatusName,
     StrategyName,
@@ -86,6 +88,7 @@ def news_out(news: News, symbols: Sequence[str]) -> NewsOut:
         change_percent=round(math.expm1(news.impact) * 100.0, 6),
         sentiment=_SENTIMENTS[news.sentiment],
         headline=news.headline,
+        source="visitor" if news.external else "market",
     )
 
 
@@ -137,6 +140,41 @@ class ParticipantViews:
                 "stats": stats,
                 "metrics": _metrics(participant),
             }
+        )
+
+    def portfolio(self, participant_id: int) -> PortfolioOut:
+        simulation = self._simulation
+        marks = simulation.marks()
+        portfolio = simulation.portfolio(participant_id)
+        positions = []
+        for i, symbol in enumerate(simulation.config.symbols):
+            d = portfolio.details(i)
+            if not d.trades:
+                continue
+            fmt = self._formats[i]
+            average = d.average_price
+            value = self._value(i, d.quantity, marks)
+            positions.append(
+                PortfolioPositionOut(
+                    symbol=symbol,
+                    quantity=d.quantity,
+                    average_price=None
+                    if average is None
+                    else round(float(average), fmt.places + 2),
+                    market_price=round(float(self._value(i, 1, marks)), fmt.places + 2),
+                    unrealized_pnl=self._money(value - d.cost),
+                    realized_pnl=self._money(d.realized),
+                    bought=d.bought,
+                    sold=d.sold,
+                )
+            )
+        return PortfolioOut(
+            cash=self._money(portfolio.cash),
+            equity=self._money(portfolio.equity(marks)),
+            realized_pnl=self._money(portfolio.realized_pnl()),
+            unrealized_pnl=self._money(portfolio.unrealized_pnl(marks)),
+            total_pnl=self._money(portfolio.total_pnl(marks)),
+            positions=positions,
         )
 
     # ---- Parts ---------------------------------------------------------------------------------

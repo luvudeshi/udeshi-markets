@@ -4,9 +4,9 @@ Prices are exposed twice: in currency units (``price``) for display and as integ
 (``price_ticks``) for exact arithmetic. Simulated times are seconds since the start of the run.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from udeshi_markets import MAX_ORDER_QUANTITY
 
@@ -152,6 +152,72 @@ class OrderIn(_Model):
         if self.type == "market" and self.price is not None:
             raise ValueError("market orders must not have a price")
         return self
+
+
+MIN_CHANGE_PERCENT = 0.01
+"""Smallest jump: a much smaller one vanishes in rounding (1 + 1e-18 is 1) and moves nothing."""
+
+
+class _JumpIn(_Model):
+    symbol: str = Field(pattern=SYMBOL_PATTERN)
+    change_percent: float = Field(
+        ge=-20,
+        le=20,
+        description="Change of the fundamental value, in percent; at least 0.01 either way.",
+    )
+
+    @model_validator(mode="after")
+    def _moves_something(self) -> "_JumpIn":
+        if abs(self.change_percent) < MIN_CHANGE_PERCENT:
+            raise ValueError(f"change_percent must be at least {MIN_CHANGE_PERCENT:g} either way")
+        return self
+
+
+class NewsEventIn(_JumpIn):
+    """Public news: the fundamental value moves and every agent is told."""
+
+    type: Literal["news"]
+    headline: str | None = Field(
+        default=None, max_length=120, description="Omitted: a headline like the market's own."
+    )
+
+    @field_validator("headline")
+    @classmethod
+    def _one_printable_line(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value or not value.isprintable():  # No line breaks or bidirectional overrides.
+            raise ValueError("headline must be one line of printable text")
+        return value
+
+
+class ShockEventIn(_JumpIn):
+    """An unannounced jump of the fundamental value: agents can only infer it."""
+
+    type: Literal["shock"]
+
+
+class LiquidityEventIn(_Model):
+    """A forced market order, sent by the market environment."""
+
+    type: Literal["liquidity"]
+    symbol: str = Field(pattern=SYMBOL_PATTERN)
+    side: SideName
+    quantity: int = Field(ge=1, le=MAX_ORDER_QUANTITY)
+
+
+class VolatilityEventIn(_Model):
+    """The volatile regime, held for ``seconds`` of simulated time."""
+
+    type: Literal["volatility"]
+    seconds: float = Field(ge=1, le=3_600)
+
+
+EventIn = Annotated[
+    NewsEventIn | ShockEventIn | LiquidityEventIn | VolatilityEventIn, Field(discriminator="type")
+]
+EventTypeName = Literal["news", "shock", "liquidity", "volatility"]
 
 
 # ---- Responses ---------------------------------------------------------------------------------
@@ -332,6 +398,98 @@ class CancelOut(_Model):
     cancelled_quantity: int
 
 
+# ---- The API user's account ---------------------------------------------------------------------
+
+
+class AccountFillOut(_Model):
+    trade_id: int
+    order_id: int = Field(description="Your order that traded.")
+    time_seconds: float
+    symbol: str
+    side: SideName = Field(description="Your side of the trade.")
+    price: float
+    quantity: int
+    is_aggressor: bool = Field(description="True if your order removed liquidity.")
+
+
+class PortfolioPositionOut(_Model):
+    symbol: str
+    quantity: int = Field(description="Shares held (negative: short).")
+    average_price: float | None = Field(description="Average cost. None when flat.")
+    market_price: float = Field(
+        description="The mark: the midprice when both sides are quoted, else the last trade, "
+        "else the reference price."
+    )
+    unrealized_pnl: float
+    realized_pnl: float
+    bought: int
+    sold: int
+
+
+class PortfolioOut(_Model):
+    cash: float
+    equity: float = Field(description="Cash plus positions at the marks.")
+    realized_pnl: float
+    unrealized_pnl: float
+    total_pnl: float = Field(description="Equity minus initial cash.")
+    positions: list[PortfolioPositionOut] = Field(
+        description="Every market you have traded, including those you are flat in again."
+    )
+
+
+# ---- Visitor events, inputs and presets ----------------------------------------------------------
+
+
+class EventOut(_Model):
+    """An event a visitor caused."""
+
+    id: int = Field(description="1, 2, ... in the order they happened in this run.")
+    type: EventTypeName
+    time_seconds: float
+    symbol: str | None = Field(description="None for market-wide events.")
+    description: str
+
+
+class InputOut(_Model):
+    """One external input and its position in the run: it happened at ``time_ns``, after exactly
+    ``events_processed`` queued events. Only the fields of its type are present."""
+
+    type: Literal["order", "cancel"] | EventTypeName
+    time_ns: int
+    events_processed: int
+    symbol: str | None = None
+    side: SideName | None = None
+    quantity: int | None = None
+    order_type: Literal["limit", "market"] | None = None
+    price_ticks: int | None = None
+    time_in_force: Literal["gtc", "ioc"] | None = None
+    self_trade_prevention: Literal["allow", "cancel_resting", "cancel_incoming"] | None = None
+    order_id: int | None = None
+    impact: float | None = Field(default=None, description="Change in the log fundamental value.")
+    headline: str | None = None
+    duration_ns: int | None = None
+
+
+class InputsOut(_Model):
+    """Everything needed to reproduce a run so far, and the digest the reproduction must have."""
+
+    request: SimulationCreate = Field(description="The effective configuration.")
+    inputs: list[InputOut] = Field(description="Every external input, in order.")
+    complete: bool = Field(description="False once there were more inputs than are recorded.")
+    state: StateName
+    time_ns: int
+    events_processed: int
+    digest: str
+
+
+class PresetOut(_Model):
+    id: str
+    name: str
+    summary: str
+    watch: str = Field(description="What to look at once it runs.")
+    request: SimulationCreate = Field(description="The body for POST /api/simulations.")
+
+
 # ---- Agents and news -----------------------------------------------------------------------------
 
 StrategyName = Literal[
@@ -422,3 +580,6 @@ class NewsOut(_Model):
     )
     sentiment: Literal["positive", "negative", "neutral"]
     headline: str
+    source: Literal["market", "visitor"] = Field(
+        description="Whether the market environment or a visitor published it."
+    )

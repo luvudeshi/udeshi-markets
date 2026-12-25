@@ -76,6 +76,7 @@ const news: NewsOut = {
   change_percent: 1.005017,
   sentiment: "positive",
   headline: "ACME beats expectations",
+  source: "market",
 };
 
 function snapshot(overrides: Partial<SnapshotMessage> = {}): SnapshotMessage {

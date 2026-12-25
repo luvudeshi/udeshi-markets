@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import logging
 import secrets
 import time
@@ -21,6 +22,7 @@ from fastapi import status
 
 from udeshi_api.counterparties import Counterparties
 from udeshi_api.errors import ApiError, not_found
+from udeshi_api.events import VisitorEvents, input_out
 from udeshi_api.experiment_schemas import AnalyticsOut
 from udeshi_api.hub import Message, StreamHub
 from udeshi_api.manual import MANUAL_TRADER_ID as MANUAL_TRADER_ID  # Re-exported.
@@ -28,17 +30,24 @@ from udeshi_api.manual import ManualTrader
 from udeshi_api.participants import STATUS_NAMES, ParticipantViews, news_out, reason_name
 from udeshi_api.runner import REST_SECONDS, SLICE_EVENTS, LiveRunner
 from udeshi_api.schemas import (
+    AccountFillOut,
     AgentDetailOut,
     AgentOut,
     AgentsIn,
     CancelOut,
+    EventIn,
+    EventOut,
     FillOut,
+    InputsOut,
+    InstrumentIn,
     MarketIn,
     NewsOut,
     OpenOrderOut,
     OrderIn,
     OrderOut,
     PairIn,
+    PortfolioOut,
+    SimulationCreate,
     SimulationOut,
     SimulationSummaryOut,
     StateName,
@@ -54,7 +63,13 @@ from udeshi_api.serialization import (
     trade_fields,
 )
 from udeshi_api.settings import Settings
-from udeshi_markets import OrderType, SelfTradePrevention, Side, TimeInForce
+from udeshi_markets import (
+    MAX_ORDER_QUANTITY,
+    OrderType,
+    SelfTradePrevention,
+    Side,
+    TimeInForce,
+)
 from udeshi_markets.agents import PopulationConfig, market_simulation
 from udeshi_markets.analytics import MarketObserver, analyze
 from udeshi_markets.simulation import (
@@ -88,6 +103,8 @@ STREAM_TRADE_LIMIT = 1_000
 earlier ones are counted in ``omitted``."""
 SNAPSHOT_NEWS = 20
 """Most recent news items in a stream snapshot."""
+SNAPSHOT_EVENTS = 20
+"""Most recent visitor events in a stream snapshot."""
 LEADERBOARD_SECONDS = 1.0
 """Wall-clock interval between ``agents`` leaderboard messages (sent only when it changed)."""
 
@@ -168,6 +185,7 @@ class LiveSession:
             self._simulation = Simulation(config, participants, track_changes=True)
         self.formats = [PriceFormat(instrument.tick_size) for instrument in config.instruments]
         self.counterparties = Counterparties(self._simulation, settings.trade_history_limit)
+        self.events = VisitorEvents(self._simulation, self.formats)
         self.observer = self._new_observer()
         self.views = ParticipantViews(self._simulation, self.formats, sharpe=self._sharpe)
         self._last_status: Message | None = None
@@ -396,7 +414,6 @@ class LiveSession:
     # ---- Manual trading ----------------------------------------------------------------------
     def submit(self, symbol: str, order: OrderIn) -> OrderOut:
         instrument = self.instrument(symbol)
-        fmt = self.formats[instrument]
         price = 0
         if order.type == "limit":
             assert order.price is not None  # Guaranteed by OrderIn validation.
@@ -415,6 +432,30 @@ class LiveSession:
             time_in_force=_TIME_IN_FORCE[order.time_in_force],
             self_trade_prevention=_STP[order.self_trade_prevention],
         )
+        return self._submit(symbol, intent)
+
+    def flatten(self, symbol: str) -> OrderOut:
+        """Closes the API user's position with a market order. Its own resting orders in the way
+        are cancelled: trading with them would leave the position as it was."""
+        instrument = self.instrument(symbol)
+        position = self._simulation.portfolio(MANUAL_TRADER_ID).position(instrument)
+        if position == 0:
+            raise ApiError(
+                status.HTTP_409_CONFLICT, "flat", f"you have no position in {symbol} to close"
+            )
+        return self._submit(
+            symbol,
+            OrderIntent(
+                instrument=instrument,
+                side=Side.SELL if position > 0 else Side.BUY,
+                quantity=min(abs(position), MAX_ORDER_QUANTITY),
+                order_type=OrderType.MARKET,
+                self_trade_prevention=SelfTradePrevention.CANCEL_RESTING,
+            ),
+        )
+
+    def _submit(self, symbol: str, intent: OrderIntent) -> OrderOut:
+        fmt = self.formats[intent.instrument]
         self._trader.begin_capture()
         try:
             report = self._simulation.submit_now(MANUAL_TRADER_ID, intent)
@@ -466,6 +507,69 @@ class LiveSession:
             if order is not None and order.owner == MANUAL_TRADER_ID:
                 orders.append(open_order_out(order, symbol, self.formats[instrument]))
         return orders
+
+    def fills(self, limit: int) -> list[AccountFillOut]:
+        """The API user's ``limit`` most recent fills, newest first."""
+        symbols = self.config.symbols
+        recent = self._trader.recent_fills
+        return [
+            AccountFillOut(
+                trade_id=fill.trade_id,
+                order_id=fill.order_id,
+                time_seconds=to_seconds(fill.time),
+                symbol=symbols[fill.instrument],
+                side="buy" if fill.side is Side.BUY else "sell",
+                price=self.formats[fill.instrument].price(fill.price),
+                quantity=fill.quantity,
+                is_aggressor=fill.is_aggressor,
+            )
+            for fill in itertools.islice(reversed(recent), limit)
+        ]
+
+    def portfolio(self) -> PortfolioOut:
+        return self.views.portfolio(MANUAL_TRADER_ID)
+
+    # ---- Visitor events and the input log ------------------------------------------------------
+    def cause(self, body: EventIn) -> EventOut:
+        """Applies a visitor's event to the market now, whether it is running or paused."""
+        symbol = getattr(body, "symbol", None)
+        event = self.events.apply(body, 0 if symbol is None else self.instrument(symbol))
+        self.publish_changes()
+        return event
+
+    def inputs(self) -> InputsOut:
+        """The run so far as something that can be reproduced (see replay.py)."""
+        simulation = self._simulation
+        config = self.config
+        symbols = config.symbols
+        return InputsOut(
+            request=SimulationCreate(
+                instruments=[
+                    InstrumentIn(
+                        symbol=i.symbol, reference_price=i.reference_price, tick_size=i.tick_size
+                    )
+                    for i in config.instruments
+                ],
+                duration_seconds=to_seconds(config.duration_ns),
+                seed=config.seed,
+                order_latency_ms=config.order_latency_ns / 1e6,
+                bar_interval_seconds=to_seconds(config.bar_interval_ns),
+                speed=self._speed,
+                initial_cash=config.initial_cash,
+                agents=None if self.population is None else _agents_in(self.population),
+                market=None
+                if self.environment_config is None
+                else _market_in(self.environment_config),
+                warmup_seconds=to_seconds(self.warmup_ns),
+                name=self.name,
+            ),
+            inputs=[input_out(item, symbols) for item in simulation.inputs],
+            complete=simulation.inputs_complete,
+            state=_STATE_NAMES[simulation.state],
+            time_ns=simulation.now,
+            events_processed=simulation.events_processed,
+            digest=simulation.digest,
+        )
 
     # ---- Views and publishing ----------------------------------------------------------------
     def describe(self, *, active: bool) -> SimulationOut:
@@ -564,6 +668,11 @@ class LiveSession:
                 for item in self.news(SNAPSHOT_NEWS)
                 if symbols is None or item.symbol in symbols
             ],
+            "events": [
+                _event_fields(event)
+                for event in self.events.all()[-SNAPSHOT_EVENTS:]
+                if symbols is None or event.symbol is None or event.symbol in symbols
+            ],
         }
 
     def _status_update(self) -> list[tuple[Message, str | None]]:
@@ -583,6 +692,7 @@ class LiveSession:
         status: the market data goes by too fast to be worth sending, and every subscriber gets
         a snapshot when the warm-up ends (or is paused or stopped)."""
         changes = self._simulation.drain_changes()
+        events = self.events.drain()
         if self._quiet and not self.warming:
             self._quiet = False
             self._last_status = self.status_message()
@@ -592,6 +702,8 @@ class LiveSession:
         if self.warming:
             self._quiet = True
         elif self.hub.subscriber_count:  # Payloads are built only if someone will receive them.
+            # First what a visitor did, then what the market made of it.
+            batch.extend(({"type": "event", **_event_fields(e)}, e.symbol) for e in events)
             batch.extend(self._updates(changes))
             leaderboard = self._leaderboard_update()
             if leaderboard is not None:
@@ -671,6 +783,13 @@ class LiveSession:
             self.formats[instrument],
             self._simulation.now,
         )
+
+
+def _event_fields(event: EventOut) -> Message:
+    """An event as the stream sends it. ``type`` names the message there, so the event's own
+    type goes under ``kind``."""
+    fields = event.model_dump()
+    return {"kind": fields.pop("type"), **fields}
 
 
 def _agents_in(population: PopulationConfig) -> AgentsIn:
