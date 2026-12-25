@@ -64,6 +64,7 @@ Its settings:
 | `UDESHI_IDLE_PAUSE_SECONDS` | `30` | A market nobody has watched for that long stands still until somebody does, and takes no CPU from the others. |
 | `UDESHI_MAX_STREAMS` / `UDESHI_MAX_STREAMS_PER_SIMULATION` | `60` / `20` | Viewers at once, in all and of one simulation. Each takes CPU, memory and bandwidth. Chosen, not measured. |
 | `UDESHI_MAX_UNFINISHED_EXPERIMENTS` | `4` | Experiments queued or running at once. With one worker, more would only wait longer. |
+| `UDESHI_OWNED_SIMULATIONS` | `true` | A market belongs to whoever opened it; others only watch. The terminal must send control keys, so on a change to them deploy it first. |
 
 **Memory does not grow with a run's length.** Measured with five symbols and 26 agents:
 * **Live observer.** A live session's analytics observer keeps only running aggregates

@@ -61,3 +61,7 @@ services:
       # Experiments queued or running: there is one worker, so more would only wait longer.
       - key: UDESHI_MAX_UNFINISHED_EXPERIMENTS
         value: "4"
+      # A market belongs to whoever opened it: others can watch, but not stop or change it.
+      # Needs a terminal that sends the control key, so deploy that first.
+      - key: UDESHI_OWNED_SIMULATIONS
+        value: "true"
