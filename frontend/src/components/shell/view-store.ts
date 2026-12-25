@@ -34,4 +34,6 @@ export const useView = create<ViewStore>()((set) => ({
 /** The widths at which the layout changes, as in the grid's classes (page.tsx). */
 export const PHONE = "(width < 48rem)";
 export const TABLET = "(width >= 48rem) and (width < 64rem)";
+/** Where the speed is in the menu and not in the bar (the `narrow:` variant, globals.css). */
+export const NARROW = "(width < 64rem), (pointer: coarse) and (width < 80rem)";
 export const WIDE = "(width >= 110rem)";

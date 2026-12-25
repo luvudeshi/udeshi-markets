@@ -58,6 +58,14 @@
   }
 }
 
+/* Where the top bar has no room for the speed, which then moves into the menu: finger-sized
+   controls need more of it (a tablet held sideways). The same query as NARROW, view-store.ts. */
+@custom-variant narrow {
+  @media (width < 64rem), (pointer: coarse) and (width < 80rem) {
+    @slot;
+  }
+}
+
 /* Row heights: read-only rows, and rows that open or select something. */
 :root {
   --row: 1.1875rem;

@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
+import { API_URL } from "../playwright.config";
 import { createSimulation, lifecycle, openMenu, SMALL_MARKET, step, steppedMarket } from "./api";
 
 const AXE = "node_modules/axe-core/axe.min.js";
@@ -145,6 +146,31 @@ test.describe("on a tablet", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768);
   });
 });
+
+test.describe("on a tablet held sideways", () => {
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+
+  test("the bar fits, with the speed in the menu", async ({ page, request }) => {
+    await steppedMarket(request, 8_000);
+    await openTerminal(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+    await expect(page.getByTestId("sim-menu")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("sim-speed")).toBeHidden();
+    await openMenu(page);
+    await expect(page.getByTestId("sim-speed")).toBeInViewport({ ratio: 1 });
+  });
+});
+
+for (const width of [1024, 1280]) {
+  test(`the bar fits at ${width} px while the stream is not live`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await steppedMarket(request, 8_000);
+    await page.routeWebSocket(/\/stream/, (socket) => socket.close({ code: 1011 }));
+    await page.goto("/");
+    await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "reconnecting");
+    await expect(page.getByTestId("sim-menu")).toBeInViewport({ ratio: 1 });
+  });
+}
 
 for (const [width, height] of [
   [768, 1024],
@@ -426,6 +452,36 @@ test("a finished run says so, with its result", async ({ page, request }) => {
   await expect(banner).toContainText("trades");
   await expect(banner).toContainText("Best:");
   await expect(page.getByTestId("sim-reset")).toBeVisible(); // The bar's main action now.
+});
+
+test("a viewer the server refuses is told why, and can try again", async ({ page, request }) => {
+  await steppedMarket(request, 8_000);
+  const reason = "too many viewers of this simulation";
+  let full = true;
+  await page.routeWebSocket(/\/stream/, (socket) => {
+    if (full) void socket.close({ code: 4429, reason });
+    else socket.connectToServer();
+  });
+  await page.goto("/");
+  const banner = page.getByTestId("closed-banner");
+  await expect(banner).toContainText(reason);
+  full = false;
+  await banner.getByRole("button", { name: "Reload" }).click();
+  await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
+  await expect(banner).toBeHidden();
+});
+
+test("a simulation deleted by somebody else says so, and cannot be controlled", async ({
+  page,
+  request,
+}) => {
+  const simulation = await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  await expect(page.getByTestId("sim-resume")).toBeEnabled();
+  await request.delete(`${API_URL}/api/simulations/${simulation.id}`);
+  await expect(page.getByTestId("closed-banner")).toContainText("deleted");
+  await expect(page.getByTestId("sim-resume")).toHaveCount(0);
+  await expect(page.getByTestId("sim-start")).toBeDisabled();
 });
 
 test("a refused action is reported in a toast that can be dismissed", async ({ page, request }) => {

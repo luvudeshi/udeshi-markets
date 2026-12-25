@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { ConnectionStatus } from "@/components/shell/ConnectionStatus";
-import { PHONE } from "@/components/shell/view-store";
+import { NARROW, PHONE } from "@/components/shell/view-store";
 import { useMediaQuery } from "@/components/ui/motion";
 import { Button, Segmented } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
@@ -19,8 +19,6 @@ import { fmtSpeed } from "./format";
 import { SimulationMenu } from "./SimulationMenu";
 
 const SPEEDS: readonly number[] = [0.5, 1, 5, 10, 50, 100];
-/** Below this width the speed moves into the menu. */
-const NARROW = "(width < 64rem)";
 const PHONE_BUTTON = "touch:w-11 touch:px-0 md:touch:w-auto md:touch:px-3.5";
 
 const STATE_LOOK: Record<SimulationState, string> = {
@@ -54,7 +52,8 @@ function Icon({ action }: { action: Action }) {
   );
 }
 
-/** A status from another simulation can linger until the new stream's snapshot arrives. */
+/** The selected simulation's status: one from another can linger until the new stream's snapshot
+ * arrives. */
 function currentStatus(state: TerminalStore) {
   return state.status !== null && state.status.id === state.simulationId ? state.status : null;
 }
@@ -149,7 +148,9 @@ export function SimulationControls() {
   const [state, speed, error] = useTerminal(
     useShallow((store) => {
       const status = currentStatus(store);
-      return [status?.state, status?.speed, status?.error ?? null] as const;
+      // Once the server has ended the stream, the state is whatever it was then: not to act on.
+      const state = store.connection === "closed" ? undefined : status?.state;
+      return [state, status?.speed, status?.error ?? null] as const;
     }),
   );
   const narrow = useMediaQuery(NARROW);
@@ -168,10 +169,10 @@ export function SimulationControls() {
   const speedControl = (
     <div
       data-testid="sim-speed"
-      className="flex items-center gap-2 max-lg:mt-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1 max-lg:[&_[role=radiogroup]>*]:flex-1"
+      className="flex items-center gap-2 narrow:mt-2 narrow:flex-col narrow:items-stretch narrow:gap-1 narrow:[&_[role=radiogroup]>*]:flex-1"
       title="Simulated seconds per wall-clock second"
     >
-      <span className="label-caps lg:max-xl:sr-only">Speed</span>
+      <span className={`label-caps ${narrow ? "" : "lg:max-xl:sr-only"}`}>Speed</span>
       <Segmented
         options={SPEEDS}
         value={speed ?? 1}
@@ -229,7 +230,7 @@ export function SimulationControls() {
           </>
         )}
       </span>
-      {!narrow && <div className="max-lg:hidden">{speedControl}</div>}
+      {!narrow && <div className="narrow:hidden">{speedControl}</div>}
       <ProgressLine />
       <div className="ml-auto flex min-w-0 items-center gap-2 max-md:gap-1">
         {error !== null && (

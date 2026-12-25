@@ -13,7 +13,8 @@ const LOOK: Record<ConnectionState, { label: string; dot: string }> = {
 };
 
 /** The stream's state. Live is what the moving clock already says, so only the exceptions are
- * drawn: (re)connecting, paused (the tab was hidden), or closed with the server's reason. */
+ * drawn: (re)connecting, paused (the tab was hidden), or closed (SessionBanner says why). Where the
+ * bar is full, only the dot is. */
 export function ConnectionStatus() {
   const connection = useTerminal((state) => state.connection);
   const detail = useTerminal((state) => state.connectionDetail);
@@ -29,7 +30,7 @@ export function ConnectionStatus() {
       role="status"
     >
       <span className={`size-1.5 rounded-full ${look.dot}`} aria-hidden="true" />
-      <span className="max-lg:sr-only">{look.label}</span>
+      <span className="max-xl:sr-only touch:max-[85rem]:sr-only">{look.label}</span>
     </div>
   );
 }

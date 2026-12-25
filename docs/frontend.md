@@ -95,7 +95,9 @@ flowchart LR
     Every connection starts with a snapshot that replaces the client's state, so a reconnect
     loses nothing.
   * It gives up only when the server says the simulation or a symbol does not exist (close
-    codes 4404 and 4400) or that the simulation was deleted (a `closed` message).
+    codes 4404 and 4400), that it has as many viewers as it may (4429), or that the simulation
+    was deleted (a `closed` message). A banner then gives the reason and offers to reload, and
+    the simulation's controls are disabled.
   * Anything that is not a known message is reported to the console and ignored.
   * It is paused while the tab is hidden (below).
 * **A pure reducer.** `reduce(state, message)` (`src/lib/stream/reducer.ts`):

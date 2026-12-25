@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { fmtCompact, fmtSigned, fmtSimTime, participantTag, signClass } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
@@ -26,14 +27,34 @@ function Result({ label, agent }: { label: string; agent: AgentOut }) {
   );
 }
 
-/** Says that a run has finished, and how it went: a completed market is otherwise
- * indistinguishable from a quiet one. */
+const BANNER =
+  "flex min-h-8 shrink-0 flex-wrap items-center gap-x-5 gap-y-0.5 border-b border-line bg-raised px-3 py-1";
+
+/** Says that a run has finished, and how it went, or why the server ended the stream (deleted,
+ * or too many viewers): either is otherwise indistinguishable from a quiet market. */
 export function SessionBanner() {
   const api = useApi();
   const completed = useTerminal((state) => state.status?.state === "completed");
   const simulationId = useTerminal((state) => state.simulationId);
-  if (!completed || simulationId === null) return null;
+  const closed = useTerminal((state) => state.connection === "closed");
+  if (simulationId === null) return null;
+  if (closed) return <ClosedBanner />;
+  if (!completed) return null;
   return <Banner key={`${api.baseUrl}/${simulationId}`} simulationId={simulationId} />;
+}
+
+function ClosedBanner() {
+  const reason = useTerminal((state) => state.connectionDetail);
+  return (
+    <div role="status" data-testid="closed-banner" className={BANNER}>
+      <span>
+        <span className="font-medium">Not live</span>
+        <span className="text-muted">: {reason}</span>
+      </span>
+      {/* Asks for the list afresh, so it leads to the active simulation if this one is gone. */}
+      <Button onClick={() => window.location.reload()}>Reload</Button>
+    </div>
+  );
 }
 
 function Banner({ simulationId }: { simulationId: string }) {
@@ -48,11 +69,7 @@ function Banner({ simulationId }: { simulationId: string }) {
   const best = leader(agents);
   const you = agents.find((agent) => agent.id === MANUAL_TRADER_ID && agent.trades > 0);
   return (
-    <div
-      role="status"
-      data-testid="session-banner"
-      className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-5 gap-y-0.5 border-b border-line bg-raised px-3 py-1"
-    >
+    <div role="status" data-testid="session-banner" className={BANNER}>
       <span className="font-medium">
         Session closed at <span className="num">{fmtSimTime(time)}</span>
       </span>
