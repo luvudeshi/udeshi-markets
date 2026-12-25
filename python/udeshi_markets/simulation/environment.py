@@ -45,6 +45,17 @@ if TYPE_CHECKING:
 ENVIRONMENT_ID = 999_999
 """Participant id of the environment (its forced trades come from this id)."""
 
+MAX_EXTERNAL_FACTOR = 10.0
+"""An external jump may not take a fundamental value further than this factor from where it
+started, so that no sequence of them can push prices out of the engine's range."""
+
+_FORCED_CALM = "forced_calm"
+"""Timer that ends an externally forced volatile regime."""
+
+
+class ExternalJumpError(ValueError):
+    """An external jump would take a fundamental value too far from its start."""
+
 
 @dataclass(frozen=True, slots=True)
 class PairConfig:
@@ -120,6 +131,13 @@ class EnvironmentConfig:
             raise ValueError("a follower cannot also lead a pair")
 
 
+def news_headline(symbol: str, impact: float) -> str:
+    word = {1: "beats expectations", -1: "misses expectations"}.get(
+        (impact > 0) - (impact < 0), "is in line with expectations"
+    )
+    return f"{symbol} {word}"
+
+
 class MarketEnvironment(Participant):
     """Evolves hidden fundamental values and generates news, shocks and regime changes."""
 
@@ -133,6 +151,7 @@ class MarketEnvironment(Participant):
         self._follows: dict[int, tuple[int, float, float]] = {}  # follower -> leader, a, s.
         self._deviation: dict[int, float] = {}
         self._volatile = False
+        self._forced_until: int | None = None  # End of an externally forced volatile regime.
         self._rng: DeterministicRng | None = None
         self._ticks: list[float] = []
         self.news_published = 0
@@ -148,17 +167,56 @@ class MarketEnvironment(Participant):
 
     @property
     def activity(self) -> float:
-        return self.config.volatile_activity if self._volatile else 1.0
+        return self.config.volatile_activity if self.volatile else 1.0
 
     @property
     def volatile(self) -> bool:
-        return self._volatile
+        return self._volatile or self._forced_until is not None
+
+    # ---- External events (applied by the kernel, see inputs.py) ---------------------------
+    # None of these draws from the environment's random stream: whatever a visitor does, the
+    # news, shocks and diffusion the run would have had anyway stay the same.
+    def follows(self, instrument: int) -> int | None:
+        """The leader of the pair this instrument follows, if any."""
+        found = self._follows.get(instrument)
+        return None if found is None else found[0]
+
+    def check_jump(self, instrument: int, impact: float) -> None:
+        """Raises ExternalJumpError if the jump would take the value (or that of an instrument
+        following it) more than MAX_EXTERNAL_FACTOR from its start, moving outwards."""
+        limit = math.log(MAX_EXTERNAL_FACTOR)
+        followers = [f for f, (leader, _, _) in self._follows.items() if leader == instrument]
+        for i in (instrument, *followers):
+            move = self._log_values[i] + impact - self._log_start[i]
+            if abs(move) > limit and (move > 0) == (impact > 0):
+                raise ExternalJumpError(
+                    f"this would take a fundamental value more than {MAX_EXTERNAL_FACTOR:g}x "
+                    "away from its starting price"
+                )
+
+    def apply_jump(self, instrument: int, impact: float) -> None:
+        """Moves the log value by ``impact``. A follower's value is its leader's plus a
+        deviation, so there the jump goes into the deviation and fades with its half-life."""
+        if instrument in self._follows:
+            self._deviation[instrument] += impact
+        else:
+            self._log_values[instrument] += impact
+        self._refresh()
+
+    def force_volatility(self, ctx: SimulationContext, duration_ns: int) -> None:
+        """Holds the volatile regime until ``duration_ns`` from now, or until a longer one asked
+        for earlier ends. The natural regimes keep alternating underneath."""
+        until = ctx.now + duration_ns
+        if self._forced_until is None or until > self._forced_until:
+            self._forced_until = until
+            self._wake_if_before_end(ctx, duration_ns, _FORCED_CALM)
 
     # ---- Event handling ------------------------------------------------------------------------
     def on_start(self, ctx: SimulationContext) -> None:
         env = self._env(ctx)
         self._rng = env.rng
         self._volatile = False
+        self._forced_until = None
         self._follows.clear()
         self._deviation.clear()
         self.news_published = self.shocks = self.liquidity_shocks = self.regime_changes = 0
@@ -199,10 +257,7 @@ class MarketEnvironment(Participant):
             i = int(target)
             impact = self._jump(i, self.config.news_impact)
             self.news_published += 1
-            word = {1: "beats expectations", -1: "misses expectations"}.get(
-                (impact > 0) - (impact < 0), "is in line with expectations"
-            )
-            self._env(ctx).publish_news(i, impact, f"{self._env(ctx).symbols[i]} {word}")
+            self._env(ctx).publish_news(i, impact, news_headline(ctx.symbols[i], impact))
             self._schedule(ctx, self.config.news_per_hour, tag)
         elif kind == "shock":
             self._jump(int(target), self.config.shock_impact)
@@ -215,6 +270,9 @@ class MarketEnvironment(Participant):
             ctx.submit(OrderIntent(instrument, side, quantity, order_type=OrderType.MARKET))
             self.liquidity_shocks += 1
             self._schedule(ctx, self.config.liquidity_shocks_per_hour, tag)
+        elif kind == _FORCED_CALM:
+            if ctx.now == self._forced_until:  # Not if it was extended since.
+                self._forced_until = None
         else:
             raise ValueError(f"unknown environment timer {tag!r}")
 
@@ -223,7 +281,7 @@ class MarketEnvironment(Participant):
         rng = self._require_rng()
         dt = self.config.step_ns / SECOND
         sigma = self.config.volatility / math.sqrt(HOUR / SECOND)
-        if self._volatile:
+        if self.volatile:
             sigma *= self.config.volatile_multiplier
         drift = -0.5 * sigma * sigma * dt
         scale = sigma * math.sqrt(dt)

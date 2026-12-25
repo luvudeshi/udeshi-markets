@@ -81,12 +81,14 @@ class Wakeup:
 @dataclass(frozen=True, slots=True)
 class News:
     """A public announcement about one instrument. ``impact`` is the change it caused in the
-    log fundamental value (positive news: ``impact`` > 0)."""
+    log fundamental value (positive news: ``impact`` > 0). ``external`` tells observers that
+    someone outside the simulation published it; no strategy looks at it."""
 
     time: int
     instrument: int
     impact: float
     headline: str
+    external: bool = False
 
     @property
     def sentiment(self) -> int:
