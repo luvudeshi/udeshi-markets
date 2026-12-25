@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { closeAxis } from "@/components/ui/scale";
 import type { TimeseriesOut } from "@/lib/types";
 
 import {
@@ -97,6 +98,27 @@ describe("chart geometry", () => {
   });
 });
 
+describe("an axis that fits closely", () => {
+  it("leaves little room around the line, and keeps two round ticks inside", () => {
+    for (const [min, max] of [
+      [95.1, 105.7],
+      [99.98, 100.03],
+      [18.24, 18.96],
+      [0.4, 260],
+    ] as const) {
+      const { low, high, ticks } = closeAxis(min, max, 2);
+      expect(high - low).toBeLessThan((max - min) * 1.2);
+      expect(low).toBeLessThan(min);
+      expect(high).toBeGreaterThan(max);
+      expect(ticks.length).toBeGreaterThanOrEqual(2);
+      expect(ticks.length).toBeLessThanOrEqual(5);
+      expect(ticks.every((tick) => tick >= low && tick <= high)).toBe(true);
+    }
+    expect(closeAxis(5, 5).ticks.length).toBeGreaterThan(1);
+    expect(closeAxis(Infinity, -Infinity).ticks).toEqual([0, 0.5, 1]);
+  });
+});
+
 describe("the sentences", () => {
   it("say who wins and who pays", () => {
     const text = pnlSentence([
@@ -112,6 +134,13 @@ describe("the sentences", () => {
         { strategy: "pairs", pnl: -1 },
       ]),
     ).toContain("Every group is behind, random traders the most.");
+    // Someone who has not lost anything is not behind.
+    expect(
+      pnlSentence([
+        { strategy: "random", pnl: -5 },
+        { strategy: "pairs", pnl: 0 },
+      ]),
+    ).toContain("Random traders trail, and nobody here is ahead.");
   });
 
   it("follow the sign, and say when there is nothing to say", () => {

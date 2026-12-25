@@ -37,6 +37,21 @@ export function niceAxis(min: number, max: number, count = 5): Axis {
   return { low: first * step, high: last * step, ticks, decimals };
 }
 
+/** An axis that fits [min, max] closely, for a line whose shape matters more than its distance
+ * from zero: at least two round ticks, all inside it. */
+export function closeAxis(min: number, max: number, count = 5): Axis {
+  const wide = niceAxis(min, max, count);
+  if (!(Number.isFinite(min) && Number.isFinite(max)) || min === max) return wide;
+  const pad = (max - min) * 0.06;
+  const [low, high] = [min - pad, max + pad];
+  for (let finer = count; finer <= count * 4; finer++) {
+    const { ticks, decimals } = niceAxis(min, max, finer);
+    const inside = ticks.filter((tick) => tick >= low && tick <= high);
+    if (inside.length >= 2) return { low, high, ticks: inside, decimals };
+  }
+  return wide;
+}
+
 /** A fixed offset in [-0.5, 0.5) for a run's dot, from its seed: the same run always lands in
  * the same place, and neighbouring seeds spread out (a 32-bit integer hash). */
 export function jitter(seed: number): number {

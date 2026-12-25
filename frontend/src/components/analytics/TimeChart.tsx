@@ -2,7 +2,7 @@
 
 import { useId, useMemo, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
-import { niceAxis } from "@/components/ui/scale";
+import { closeAxis, niceAxis } from "@/components/ui/scale";
 import { useElementSize } from "@/components/ui/useElementSize";
 import { fmtDuration } from "@/lib/format";
 
@@ -59,7 +59,8 @@ export function TimeChart({
   times: readonly number[];
   lines: readonly ChartLine[];
   cursor: number | null;
-  onCursor: (index: number | null) => void;
+  /** Takes the time pointed at. */
+  onCursor: (time: number | null) => void;
   /** Axis labels. */
   format: (value: number, decimals: number) => string;
   /** A value the axis includes, marked with a stronger line. */
@@ -92,7 +93,8 @@ export function TimeChart({
       }
     }
     const bottom = height - (height >= AXIS_FROM ? AXIS : 3);
-    const axis = niceAxis(low, high, Math.max(2, Math.min(5, Math.floor((bottom - TOP) / 34))));
+    const count = Math.max(2, Math.min(5, Math.floor((bottom - TOP) / 34)));
+    const axis = base === undefined ? closeAxis(low, high, count) : niceAxis(low, high, count);
     const right = width - gutter(width);
     const labels = axis.ticks.map((tick) => format(tick, axis.decimals));
     const left = Math.max(...labels.map((text) => text.length)) * DIGIT + LABEL_SPACE;
@@ -130,7 +132,7 @@ export function TimeChart({
       0,
       Math.min(1, (event.clientX - left - drawn.plot.left) / (drawn.plot.right - drawn.plot.left)),
     );
-    onCursor(nearest(times, first + share * (last - first)));
+    onCursor(times[nearest(times, first + share * (last - first))] ?? null);
   }
 
   function onKey(event: KeyboardEvent) {
@@ -145,7 +147,8 @@ export function TimeChart({
     };
     const next = moves[event.key];
     if (event.key === "Escape" && cursor !== null) onCursor(null);
-    else if (next !== undefined) onCursor(Math.max(0, Math.min(times.length - 1, next)));
+    else if (next !== undefined)
+      onCursor(times[Math.max(0, Math.min(times.length - 1, next))] ?? null);
     else return;
     event.preventDefault();
   }

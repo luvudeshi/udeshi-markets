@@ -27,8 +27,11 @@ export function pnlSentence(standings: readonly Standing[]): string {
     return "Nobody has won or lost anything yet.";
   }
   const zeroSum = "Every gain is somebody else's loss.";
-  if (best.pnl <= 0) {
+  if (best.pnl < 0) {
     return `Every group is behind, ${STRATEGY_PLURALS[worst.strategy]} the most. ${zeroSum}`;
+  }
+  if (best.pnl === 0) {
+    return `${capitalised(STRATEGY_PLURALS[worst.strategy])} trail, and nobody here is ahead. ${zeroSum}`;
   }
   const ahead = `${capitalised(STRATEGY_PLURALS[best.strategy])} lead`;
   if (worst.pnl >= 0) return `${ahead}. ${zeroSum}`;
@@ -40,7 +43,7 @@ const ACTED_ON_PERCENT = 0.3;
 
 /** ``corrected``: whether this market has fundamental traders to act on a gap. */
 export function premiumSentence(premium: number | null, corrected = true): string {
-  if (premium === null) return "One side of the book is empty, so there is no midprice now.";
+  if (premium === null) return "One side of the book is empty, so there is no midprice.";
   if (Math.abs(premium) < ACTED_ON_PERCENT) {
     return "The price is close to what the asset is worth, a value the traders can only estimate.";
   }
@@ -73,6 +76,6 @@ export function imbalanceSentence(imbalance: number | null): string {
 
 export function volatilitySentence(volatility: number | null): string {
   return volatility === null
-    ? "Too few price changes in the last minute to measure."
+    ? "Too few prices in the last minute to measure."
     : "How far the price would typically move in an hour, at the last minute's pace.";
 }

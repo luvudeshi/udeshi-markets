@@ -4,7 +4,6 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { Empty } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
-import { ApiError } from "@/lib/api";
 import {
   DASH,
   STRATEGY_COLORS,
@@ -21,7 +20,7 @@ import {
 import { useTerminal } from "@/lib/stream/store";
 import type { Strategy, TimeseriesOut } from "@/lib/types";
 
-import { spreadLabels } from "./series";
+import { nearest, spreadLabels } from "./series";
 import { TimeChart, type ChartLine, type Plot } from "./TimeChart";
 import { useTimeseries } from "./useTimeseries";
 import {
@@ -68,14 +67,12 @@ export function Analytics({ basis }: { basis: PnlBasis }) {
   const { data, error } = useTimeseries();
   const simulationId = useTerminal((state) => state.simulationId);
 
+  if (data === null) {
+    return (
+      <Empty>This market has no agents and no hidden value, so there is nothing to analyse.</Empty>
+    );
+  }
   if (data === undefined || data.times.length < 2) {
-    if (error instanceof ApiError && error.code === "no_analytics") {
-      return (
-        <Empty>
-          This market has no agents and no hidden value, so there is nothing to analyse.
-        </Empty>
-      );
-    }
     if (error !== null) return <Empty>The analytics did not load: {error.message}</Empty>;
     if (simulationId === null || data !== undefined) {
       return <Empty>The curves begin with the first two simulated seconds.</Empty>;
@@ -86,9 +83,9 @@ export function Analytics({ basis }: { basis: PnlBasis }) {
 }
 
 function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
+  // A time, not an index: the points thin out under a crosshair that is held still.
   const [pointed, setPointed] = useState<number | null>(null);
-  // The points can thin out under a crosshair that is held still.
-  const cursor = pointed === null ? null : Math.min(pointed, series.times.length - 1);
+  const cursor = pointed === null ? null : nearest(series.times, pointed);
   const index = cursor ?? series.times.length - 1;
   const time = series.times[index] ?? 0;
   const { times } = series;
@@ -128,8 +125,6 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
   }, [market]);
 
   const now = <T,>(values: readonly (T | null)[] | undefined): T | null => values?.[index] ?? null;
-  const latest = <T,>(values: readonly (T | null)[] | undefined): T | null =>
-    values?.at(-1) ?? null;
   const premium = now(market?.premium_percent);
   const imbalance = now(market?.imbalance);
   const volatility = now(market?.volatility_per_hour);
@@ -147,7 +142,7 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
         title={basis === "agent" ? "Profit and loss per agent" : "Profit and loss by strategy"}
         value={cursor === null ? `after ${fmtDuration(Math.floor(time))}` : fmtSimTime(time)}
         sentence={pnlSentence(
-          curves.map(({ strategy, values }) => ({ strategy, pnl: values.at(-1) ?? 0 })),
+          curves.map(({ strategy, values }) => ({ strategy, pnl: values[index] ?? 0 })),
         )}
         className="h-72 @min-[42rem]:row-span-2 @min-[42rem]:h-auto"
         testId="analytics-pnl"
@@ -163,7 +158,7 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
         value={premium === null ? DASH : `${fmtPercent(premium)}`}
         detail="vs value"
         sentence={premiumSentence(
-          latest(market?.premium_percent),
+          premium,
           curves.some(({ strategy }) => strategy === "fundamental"),
         )}
         testId="analytics-price"
@@ -180,7 +175,7 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
         title={`${symbol} spread`}
         value={fmtNumber(now(market?.spread_bps), 2)}
         detail="bps"
-        sentence={spreadSentence(latest(market?.spread_bps))}
+        sentence={spreadSentence(now(market?.spread_bps))}
         testId="analytics-spread"
       >
         <TimeChart
@@ -203,7 +198,7 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
           </>
         }
         detail="bid : ask"
-        sentence={imbalanceSentence(latest(market?.imbalance))}
+        sentence={imbalanceSentence(imbalance)}
         testId="analytics-imbalance"
       >
         <TimeChart
@@ -220,7 +215,7 @@ function Charts({ series, basis }: { series: TimeseriesOut; basis: PnlBasis }) {
         title={`${symbol} volatility`}
         value={volatility === null ? DASH : `${fmtNumber(volatility * 100, 2)}%`}
         detail="an hour"
-        sentence={volatilitySentence(latest(market?.volatility_per_hour))}
+        sentence={volatilitySentence(volatility)}
         testId="analytics-volatility"
       >
         <TimeChart
@@ -312,7 +307,7 @@ function PnlChart({
   index: number;
   times: readonly number[];
   cursor: number | null;
-  onCursor: (index: number | null) => void;
+  onCursor: (time: number | null) => void;
 }) {
   const summary = curves
     .map(({ strategy, values }) => `${STRATEGY_LABELS[strategy]} ${fmtSigned(values[index], 0)}`)
