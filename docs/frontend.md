@@ -95,8 +95,10 @@ flowchart LR
     it (after a disconnection), they wait until `history?after_seconds=` has filled the gap.
   * The history endpoint is asked once per symbol and interval for the older bars (up to 500),
     and for such gaps. A chart being watched asks for nothing.
+  * The history's answers and the stream's messages can overtake each other. Of a bar both have,
+    the one with more trades in it is kept, and neither ever takes a newer bar away.
   * Another symbol or interval is drawn once its bars are there and up to date. Until then the
-    previous chart stays, with a note if that takes more than 0.4 s.
+    previous chart stays, under its own name, with a note if that takes more than 0.4 s.
   * A change to the last bar is an update of one point (`components/chart/drawing.ts`). Older
     bars in front leave the view where it is, and another symbol keeps the user's zoom.
   * A reset starts another run (`run` in the snapshot), whose bars never mix with the last one's.
@@ -104,6 +106,7 @@ flowchart LR
   closed and every poll stops. Both resume the moment the tab is shown.
 * **One copy of the simulations.** The list, which carries each simulation's details, is shared
   by every component (`src/lib/simulations.ts`), and simultaneous requests are one request.
+  One made because something changed never shares an answer asked for before the change.
 * **A head start.** An inline script in the page's head (`src/lib/early.ts`) requests the list
   and opens the active simulation's stream while the application is still loading. The
   application takes both over.
@@ -214,8 +217,8 @@ at a time: they share one backend, and the terminal opens the most recent simula
 
 ## Limitations
 
-* **A symbol selected for the first time shows an empty book** until the server's answer to the
-  change of focus arrives, one round trip later.
+* **A symbol selected for the first time shows only its best prices in the book**, and no levels,
+  until the server's answer to the change of focus arrives, one round trip later.
 * **Polling where the stream has nothing.** Analytics, the market totals, open orders, agent
   details and experiments are polled over REST (every 1–5 s while something changes), not
   pushed.
