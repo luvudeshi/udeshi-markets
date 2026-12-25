@@ -73,7 +73,7 @@ export function NoSimulation() {
     >
       <div className="w-full max-w-[440px] border border-line-strong bg-panel">
         <header className="flex h-8 items-center border-b border-line px-4">
-          <h2 className="label-caps text-text/80">No simulation</h2>
+          <h2 className="panel-title">No simulation</h2>
         </header>
         <div className="space-y-3 px-4 py-4 leading-relaxed">
           {error !== null ? (
@@ -92,14 +92,14 @@ export function NoSimulation() {
             <div role="alert" className="text-ask">
               <p>{failure.title}</p>
               {failure.lines.map((line) => (
-                <p key={line} className="num text-[11px]">
+                <p key={line} className="num text-data">
                   {line}
                 </p>
               ))}
             </div>
           )}
         </div>
-        <footer className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5">
+        <footer className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5 max-md:flex-col-reverse max-md:items-stretch">
           {error !== null ? (
             <Button onClick={refresh}>Retry</Button>
           ) : (

@@ -16,7 +16,7 @@ import { Th } from "./tables";
 const SIGNIFICANCE = 0.05;
 const TD = "num px-1.5 py-[3px] text-right whitespace-nowrap";
 const LINK =
-  "inline-flex h-6 items-center rounded-[2px] border border-line-strong bg-raised px-2 text-[11px] font-medium text-text hover:bg-hover";
+  "inline-flex h-6 items-center touch:h-11 touch:px-3 rounded-[2px] border border-line-strong bg-raised px-2 text-data font-medium text-text hover:bg-hover";
 
 interface Side {
   id: string;
@@ -49,7 +49,7 @@ function SidePicker({
       <span className="label-caps w-3 shrink-0 text-text">{name}</span>
       <select
         aria-label={`Experiment ${name}`}
-        className={`${COMPACT_SELECT} h-6 flex-1 text-[11px]`}
+        className={`${COMPACT_SELECT} h-6 flex-1 text-data touch:h-11`}
         value={side?.id ?? ""}
         onChange={(event) => onChange({ id: event.target.value, point: 0 })}
       >
@@ -62,7 +62,7 @@ function SidePicker({
       </select>
       <select
         aria-label={`Point ${name}`}
-        className={`${COMPACT_SELECT} h-6 w-44 shrink-0 text-[11px]`}
+        className={`${COMPACT_SELECT} h-6 w-44 shrink-0 text-data touch:h-11 max-md:w-32`}
         value={side?.point ?? 0}
         disabled={side === null}
         onChange={(event) =>
@@ -122,14 +122,14 @@ export function ComparePanel({
     <Panel
       title="Compare"
       testId="compare-panel"
-      className="max-2xl:max-h-[600px]"
+      className="md:max-2xl:max-h-[600px]"
       bodyClassName="flex flex-col"
     >
       <div className="flex flex-col gap-1.5 border-b border-line p-2">
         <SidePicker name="A" side={a} experiments={experiments} onChange={setChosenA} />
         <SidePicker name="B" side={b} experiments={experiments} onChange={setChosenB} />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10.5px] text-muted">
+          <span className="text-2xs text-muted">
             Welch&apos;s t-test of B against A; p &lt; {SIGNIFICANCE} highlighted.
           </span>
           <div className="flex items-center gap-1">
@@ -154,7 +154,7 @@ export function ComparePanel({
         {shown === null ? (
           <Empty>Choose two points and compare them</Empty>
         ) : (
-          <table className="w-full border-collapse text-[11px]" data-testid="compare-table">
+          <table className="w-full border-collapse text-data" data-testid="compare-table">
             <thead>
               <tr className="border-b border-line">
                 <Th>Metric</Th>

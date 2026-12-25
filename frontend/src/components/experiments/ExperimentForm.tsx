@@ -232,7 +232,7 @@ export function ExperimentForm({ onCreated }: { onCreated: (experiment: Experime
       <div className="flex flex-col gap-2">
         <SubHeading>Sweep</SubHeading>
         {sweeps.length === 0 && (
-          <p className="text-[11px] leading-4 text-muted">
+          <p className="text-data leading-4 text-muted">
             No sweep: one point. Add settings to vary; every combination of their values becomes a
             point, each run with the same seeds.
           </p>

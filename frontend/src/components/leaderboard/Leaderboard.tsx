@@ -2,7 +2,9 @@
 
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { Empty, Panel } from "@/components/ui/Panel";
+import { Panel } from "@/components/ui/Panel";
+import { SkeletonRows } from "@/components/ui/Skeleton";
+import { useRoving } from "@/components/ui/roving";
 import { Segmented } from "@/components/ui/controls";
 import {
   DASH,
@@ -25,6 +27,9 @@ type Filter = "all" | Strategy;
 
 const TH =
   "sticky top-0 z-10 h-6 bg-panel px-2 label-caps shadow-[inset_0_-1px_0_var(--color-line)]";
+
+/** Columns a narrow panel (a phone's) leaves out; the detail has them. */
+const WIDER = "hidden @md:table-cell";
 
 /** A strategy's short code, as in the agent tags (MM, RND, …). */
 function codeOf(strategy: Strategy): string {
@@ -65,19 +70,28 @@ export function Leaderboard({ className = "" }: { className?: string }) {
     [agents, activeFilter, order],
   );
 
-  const header = (key: SortKey, label: ReactNode, align: "left" | "right", title?: string) => {
+  // One Tab stop, then the arrows: 28 rows are not 28 stops.
+  const roving = useRoving({ keys: rows.map((agent) => agent.id), orientation: "vertical" });
+
+  const header = (
+    key: SortKey,
+    label: ReactNode,
+    align: "left" | "right",
+    title?: string,
+    className = "",
+  ) => {
     const sorted = order.key === key;
     return (
       <th
         scope="col"
-        className={`${TH} ${align === "right" ? "text-right" : "text-left"}`}
+        className={`${TH} ${align === "right" ? "text-right" : "text-left"} ${className}`}
         aria-sort={sorted ? (order.direction === "asc" ? "ascending" : "descending") : "none"}
         title={title}
       >
         <button
           type="button"
           onClick={() => setOrder((current) => nextOrder(current, key))}
-          className={`inline-flex items-center gap-1 uppercase tracking-[inherit] hover:text-text ${
+          className={`inline-flex items-center gap-1 ${align === "right" ? "justify-end" : ""} tracking-[inherit] uppercase hover:text-text touch:h-11 touch:min-w-11 ${
             sorted ? "text-text" : ""
           }`}
           data-testid={`sort-${key}`}
@@ -116,10 +130,14 @@ export function Leaderboard({ className = "" }: { className?: string }) {
       }
     >
       {agents.length === 0 ? (
-        <Empty>No participants yet</Empty>
+        <SkeletonRows
+          rows={14}
+          columns={["6%", "10%", "14%", "12%", "20%", "8%"]}
+          height="h-(--row-tap)"
+        />
       ) : (
         <table
-          className="w-full border-collapse text-[11px] whitespace-nowrap"
+          className="w-full border-collapse text-data whitespace-nowrap"
           aria-label="Leaderboard"
         >
           <thead>
@@ -128,38 +146,47 @@ export function Leaderboard({ className = "" }: { className?: string }) {
                 #
               </th>
               {header("id", "Agent", "left")}
-              <th scope="col" className={`${TH} text-left`}>
+              <th scope="col" className={`${TH} hidden text-left @xl:table-cell`}>
                 Strategy
               </th>
               {header("pnl", "P&L", "right", "Total P&L at the current marks")}
               {header("return", "Return", "right", "P&L over initial cash")}
-              <th scope="col" className={`${TH} text-left`} title="Shares held per symbol">
+              <th
+                scope="col"
+                className={`${TH} hidden text-left @lg:table-cell`}
+                title="Shares held per symbol"
+              >
                 Inventory
               </th>
               {header("trades", "Trades", "right")}
-              {header("sharpe", "Sharpe", "right", "Sharpe ratio per hour (live analytics)")}
+              {header("sharpe", "Sharpe", "right", "Sharpe ratio per hour (live analytics)", WIDER)}
             </tr>
           </thead>
-          <tbody>
+          <tbody {...roving.group}>
             {rows.map((agent, index) => {
-              const muted = agent.strategy === "environment" || agent.strategy === "manual";
+              const you = agent.strategy === "manual";
               return (
                 <tr
                   key={agent.id}
                   data-testid="leaderboard-row"
                   data-agent-id={agent.id}
-                  tabIndex={0}
+                  {...roving.item(agent.id)}
                   onClick={() =>
                     simulationId !== null && setOpen({ simulationId, agentId: agent.id })
                   }
                   onKeyDown={(event) => onKey(event, agent.id)}
-                  className={`h-[19px] cursor-pointer border-b border-line/40 hover:bg-hover ${
-                    muted ? "opacity-55" : ""
+                  // Clear of the sticky header when the arrow keys scroll it into view.
+                  className={`h-(--row-tap) scroll-mt-6 cursor-pointer touch:scroll-mt-11 border-b border-line/40 hover:bg-hover ${
+                    you ? "bg-raised shadow-[inset_2px_0_0_var(--color-accent)]" : ""
                   }`}
                 >
                   <td className="num pr-2 pl-2.5 text-right text-faint">{index + 1}</td>
-                  <td className="num px-2 font-medium text-text">{participantTag(agent)}</td>
-                  <td className="px-2 text-muted">{STRATEGY_LABELS[agent.strategy]}</td>
+                  <td className={`num px-2 font-medium ${you ? "text-accent" : "text-text"}`}>
+                    {participantTag(agent)}
+                  </td>
+                  <td className="hidden px-2 text-muted @xl:table-cell">
+                    {STRATEGY_LABELS[agent.strategy]}
+                  </td>
                   <td
                     className={`num px-2 text-right ${signClass(agent.total_pnl)}`}
                     data-testid="leaderboard-pnl"
@@ -169,11 +196,13 @@ export function Leaderboard({ className = "" }: { className?: string }) {
                   <td className={`num px-2 text-right ${signClass(agent.return_pct)}`}>
                     {fmtPercent(agent.return_pct, 3)}
                   </td>
-                  <td className="num max-w-64 truncate px-2 text-text/80">
+                  <td className="num hidden max-w-64 truncate @lg:table-cell px-2 text-text">
                     {inventory(agent, symbols)}
                   </td>
-                  <td className="num px-2 text-right text-text/85">{fmtInt(agent.trades)}</td>
-                  <td className={`num pr-2.5 pl-2 text-right ${signClass(agent.sharpe_ratio)}`}>
+                  <td className="num px-2 text-right text-text">{fmtInt(agent.trades)}</td>
+                  <td
+                    className={`num pr-2.5 pl-2 text-right ${WIDER} ${signClass(agent.sharpe_ratio)}`}
+                  >
                     {fmtNumber(agent.sharpe_ratio, 2)}
                   </td>
                 </tr>

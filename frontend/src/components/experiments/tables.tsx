@@ -3,14 +3,16 @@
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { Empty } from "@/components/ui/Panel";
+import { useRoving } from "@/components/ui/roving";
 import type { ExperimentPointOut } from "@/lib/types";
 
 import { fmtMetric, metricLabel, pointName } from "./format";
 
 const TH = "label-caps sticky top-0 z-10 bg-panel px-2 py-1 text-right font-medium first:text-left";
-const TD = "num px-2 py-[3px] text-right whitespace-nowrap";
+const TD = "num px-2 py-[3px] touch:py-2.5 text-right whitespace-nowrap";
 
-/** Rows that select something answer Enter and Space too, like buttons. */
+/** Rows that select something answer Enter and Space too, like buttons. (The arrow keys move
+ * between them: useRoving.) */
 function activate(event: KeyboardEvent, select: () => void) {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
@@ -38,10 +40,15 @@ export function PointsTable({
   selectedPoint: number;
   onSelectPoint: (point: number) => void;
 }) {
+  const roving = useRoving({
+    keys: points.map((point) => point.point),
+    current: selectedPoint,
+    orientation: "vertical",
+  });
   if (points.length === 0) return <Empty>No points yet</Empty>;
   const parameterNames = [...new Set(points.flatMap((point) => Object.keys(point.parameters)))];
   return (
-    <table className="w-full border-collapse text-[11px]" data-testid="points-table">
+    <table className="w-full border-collapse text-data" data-testid="points-table">
       <thead>
         <tr className="border-b border-line">
           <Th>#</Th>
@@ -59,7 +66,7 @@ export function PointsTable({
           <Th title={`Median of ${metric} over the point's runs`}>Median</Th>
         </tr>
       </thead>
-      <tbody>
+      <tbody {...roving.group}>
         {points.map((point) => {
           const summary = point.summary.find((s) => s.metric === metric);
           const selected = point.point === selectedPoint;
@@ -69,7 +76,7 @@ export function PointsTable({
               data-testid="points-row"
               data-point={point.point}
               aria-selected={selected}
-              tabIndex={0}
+              {...roving.item(point.point)}
               onClick={() => onSelectPoint(point.point)}
               onKeyDown={(event) => activate(event, () => onSelectPoint(point.point))}
               className={`cursor-pointer border-b border-line/60 ${
@@ -77,9 +84,11 @@ export function PointsTable({
               }`}
               title={point.label}
             >
-              <td className={`${TD} text-left text-muted`}>{point.point}</td>
+              <td className="num px-2 py-[3px] text-left text-muted touch:py-2.5">{point.point}</td>
               {parameterNames.length === 0 ? (
-                <td className="px-2 py-[3px] text-right text-muted">{pointName(point)}</td>
+                <td className="px-2 py-[3px] touch:py-2.5 text-right text-muted">
+                  {pointName(point)}
+                </td>
               ) : (
                 parameterNames.map((name) => (
                   <td key={name} className={TD}>
@@ -108,11 +117,16 @@ export function SummaryTable({
   metric: string;
   onSelectMetric: (metric: string) => void;
 }) {
+  const roving = useRoving({
+    keys: point?.summary.map((summary) => summary.metric) ?? [],
+    current: metric,
+    orientation: "vertical",
+  });
   if (point === undefined || point.summary.length === 0) {
     return <Empty>No runs stored yet</Empty>;
   }
   return (
-    <table className="w-full border-collapse text-[11px]" data-testid="summary-table">
+    <table className="w-full border-collapse text-data" data-testid="summary-table">
       <thead>
         <tr className="border-b border-line">
           <Th>Metric</Th>
@@ -125,7 +139,7 @@ export function SummaryTable({
           <Th>p95</Th>
         </tr>
       </thead>
-      <tbody>
+      <tbody {...roving.group}>
         {point.summary.map((summary) => {
           const selected = summary.metric === metric;
           return (
@@ -134,14 +148,17 @@ export function SummaryTable({
               data-testid="summary-row"
               data-metric={summary.metric}
               aria-selected={selected}
-              tabIndex={0}
+              {...roving.item(summary.metric)}
               onClick={() => onSelectMetric(summary.metric)}
               onKeyDown={(event) => activate(event, () => onSelectMetric(summary.metric))}
               className={`cursor-pointer border-b border-line/60 ${
                 selected ? "bg-raised text-text" : "hover:bg-hover"
               }`}
             >
-              <td className="min-w-32 px-2 py-[3px] text-left leading-tight" title={summary.metric}>
+              <td
+                className="min-w-32 px-2 py-[3px] touch:py-2.5 text-left leading-tight"
+                title={summary.metric}
+              >
                 {metricLabel(summary.metric)}
               </td>
               <td className={`${TD} text-muted`}>{summary.count}</td>

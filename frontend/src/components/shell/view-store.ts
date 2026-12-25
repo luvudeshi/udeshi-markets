@@ -1,0 +1,37 @@
+/**
+ * Which panels are in front where they do not all fit. A phone shows one at a time under the
+ * chart; a tablet shows one of agents, news and markets, and one of tape and ticket; a desktop
+ * shows everything, with the tape and the ticket sharing a panel until there is room for a fourth column.
+ */
+import { create } from "zustand";
+
+export type View = "book" | "tape" | "trade" | "agents" | "news" | "markets";
+export type ExecutionView = Extract<View, "tape" | "trade">;
+export type SideView = Extract<View, "agents" | "news" | "markets">;
+
+interface ViewStore {
+  /** The panel a phone shows. */
+  view: View;
+  /** The tape or the ticket, where they share a panel. */
+  execution: ExecutionView;
+  /** The panel a tablet shows beside the tape. */
+  side: SideView;
+  /** Brings a panel to the front, whatever the screen: the one call other code needs. */
+  show(view: View): void;
+}
+
+export const useView = create<ViewStore>()((set) => ({
+  view: "book",
+  execution: "tape",
+  side: "agents",
+  show: (view) => {
+    if (view === "tape" || view === "trade") set({ view, execution: view });
+    else if (view === "book") set({ view });
+    else set({ view, side: view });
+  },
+}));
+
+/** The widths at which the layout changes, as in the grid's classes (page.tsx). */
+export const PHONE = "(width < 48rem)";
+export const TABLET = "(width >= 48rem) and (width < 64rem)";
+export const WIDE = "(width >= 110rem)";

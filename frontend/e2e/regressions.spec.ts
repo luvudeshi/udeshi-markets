@@ -11,7 +11,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { fmtCompact, fmtPercent } from "../src/lib/format";
 import type { BarOut, NewsOut, OpenOrderOut, OrderBookOut, SimulationOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
-import { getJson, SMALL_MARKET, step, steppedMarket } from "./api";
+import { getJson, openMenu, SMALL_MARKET, step, steppedMarket } from "./api";
 
 async function openTerminal(page: Page) {
   await page.goto("/");
@@ -207,6 +207,7 @@ test("failed requests are reported, not shown as dashes", async ({ page, request
   await openTerminal(page);
   // The picker fetches its list again when focused: make that fail too.
   failList = true;
+  await openMenu(page);
   await page.getByTestId("sim-picker").focus();
   await expect.poll(() => answered["/api/simulations"] ?? 0).toBeGreaterThan(0);
   await page.waitForTimeout(2_000);
@@ -215,7 +216,7 @@ test("failed requests are reported, not shown as dashes", async ({ page, request
   // Both kinds failed (the market totals and the picker's list), and each says so.
   expect(reported.length).toBeGreaterThanOrEqual(1);
   expect(appErrors.length).toBeGreaterThanOrEqual(2);
-  await expect(page.getByTestId("sim-picker")).toHaveAttribute("title", new RegExp(MESSAGE));
+  await expect(page.getByText(`Could not refresh the list: ${MESSAGE}`)).toBeVisible();
 });
 
 test("the connection status recovers when the API comes back", async ({ page, request }) => {

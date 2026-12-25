@@ -36,10 +36,10 @@ export function ExperimentDashboard() {
   const compare = <ComparePanel experiments={experiments} selected={selected} />;
 
   return (
-    <div className="grid min-h-full grid-cols-1 gap-px bg-line lg:h-full lg:grid-cols-[340px_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
+    <div className="grid min-h-full grid-cols-1 gap-px lg:h-full lg:grid-cols-[340px_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
       {/* The form keeps its full height; the list takes the rest, and the column scrolls when
           the window is too short for both. */}
-      <div className="flex min-h-0 flex-col gap-px bg-line lg:overflow-y-auto">
+      <div className="flex min-h-0 flex-col gap-px lg:overflow-y-auto">
         <Panel title="New experiment" className="shrink-0">
           <ExperimentForm
             onCreated={(experiment) => {
@@ -53,7 +53,7 @@ export function ExperimentDashboard() {
             title="Experiments"
             testId="experiment-list"
             className="flex-1"
-            actions={<span className="num text-[10.5px] text-muted">{experiments.length}</span>}
+            actions={<span className="num text-2xs text-muted">{experiments.length}</span>}
           >
             {list.error !== null && (
               <div className="p-2">

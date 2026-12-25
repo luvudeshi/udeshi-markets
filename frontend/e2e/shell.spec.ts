@@ -12,12 +12,15 @@ test("the terminal connects to the most recent simulation's stream", async ({ pa
   );
 });
 
-test("the experiments page is one click away", async ({ page }) => {
+test("the experiments page is one click away", async ({ page, request }) => {
+  await steppedMarket(request);
   await page.goto("/");
+  await expect(page).toHaveTitle(/^ACME [\d,.]+ · Udeshi Markets$/); // The live price.
   await page.getByRole("link", { name: "Experiments" }).click();
   await expect(page).toHaveURL(/\/experiments$/);
   await expect(page.getByRole("link", { name: "Experiments" })).toHaveAttribute(
     "aria-current",
     "page",
   );
+  await expect(page).toHaveTitle("Experiments · Udeshi Markets");
 });

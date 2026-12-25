@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "@/components/ui/controls";
@@ -27,7 +26,7 @@ type AgentStats = NonNullable<AgentDetailOut["stats"]>;
 const DETAIL_MS = 1_500;
 
 const TH = "h-6 px-2 label-caps text-left font-medium shadow-[inset_0_-1px_0_var(--color-line)]";
-const TD = "h-[18px] px-2 whitespace-nowrap";
+const TD = "h-(--row) px-2 whitespace-nowrap";
 
 const STATS: readonly [keyof AgentStats, string][] = [
   ["orders_submitted", "Orders"],
@@ -43,7 +42,7 @@ const STATS: readonly [keyof AgentStats, string][] = [
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-b border-line">
-      <h3 className="label-caps px-3 pt-2.5 pb-1.5 text-text/80">{title}</h3>
+      <h3 className="panel-title px-3 pt-2.5 pb-1.5">{title}</h3>
       {children}
     </section>
   );
@@ -61,7 +60,7 @@ function Figure({
   return (
     <div className="flex flex-col gap-0.5 px-3 py-1.5">
       <span className="label-caps">{label}</span>
-      <span className={`num text-[12px] ${className || "text-text"}`}>{value}</span>
+      <span className={`num text-figure ${className || "text-text"}`}>{value}</span>
     </div>
   );
 }
@@ -74,7 +73,8 @@ function metricLabel(key: string): string {
 
 /**
  * One participant in detail, from `GET /api/agents/{id}`: positions, orders, activity and its
- * strategy's own measures. A sheet over the terminal, closed with Esc or the close button.
+ * strategy's own measures. A native modal dialog, like the new-simulation one: the terminal
+ * behind it is inert, Escape or a click outside closes it, and focus returns to its row.
  */
 export function AgentDrawer({
   simulationId,
@@ -95,7 +95,7 @@ export function AgentDrawer({
       ),
     ),
   );
-  const dialog = useRef<HTMLElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
 
   const detail = usePoll<AgentDetailOut>(
     `${simulationId}:${agentId}`,
@@ -104,14 +104,13 @@ export function AgentDrawer({
     moment,
   );
 
-  const close = useEffectEvent(onClose);
-  useEffect(() => {
-    dialog.current?.focus(); // Keyboard users land in the sheet; Esc closes it.
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+  // A layout effect: its cleanup runs while the dialog is still in the page, and closing it
+  // there is what gives the focus back to the row that opened it.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (element === null) return;
+    element.showModal();
+    return () => element.close();
   }, []);
 
   const decimals = (symbol: string) => {
@@ -120,21 +119,25 @@ export function AgentDrawer({
   };
   const agent = detail.data;
 
-  return createPortal(
-    <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
-      <aside
-        ref={dialog}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="agent-drawer-title"
-        data-testid="agent-drawer"
-        className="absolute inset-y-0 right-0 flex w-[min(560px,100vw)] flex-col border-l border-line-strong bg-panel text-[11px] focus:outline-none"
-      >
-        <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line px-3">
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="agent-drawer-title"
+      data-testid="agent-drawer"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        // Only the backdrop: the content below fills the dialog itself.
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-[min(560px,100vw)] max-w-none border-l border-line-strong bg-panel p-0 text-data text-text backdrop:bg-black/50 focus:outline-none"
+    >
+      <div className="flex h-full flex-col">
+        <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line px-3 touch:h-12 touch:pr-1">
           <h2 id="agent-drawer-title" className="flex min-w-0 items-baseline gap-2">
-            <span className="num text-[13px] font-medium text-text">
+            <span className="num text-figure font-medium text-text">
               {agent === undefined ? `#${agentId}` : participantTag(agent)}
             </span>
             {agent !== undefined && (
@@ -149,7 +152,7 @@ export function AgentDrawer({
             onClick={onClose}
             aria-label="Close agent detail"
           >
-            Close <span className="text-faint">Esc</span>
+            Close <span className="text-faint touch:hidden">Esc</span>
           </Button>
         </header>
 
@@ -163,7 +166,7 @@ export function AgentDrawer({
             detail.error === null && <p className="px-3 py-3 text-muted">Loading…</p>
           ) : (
             <>
-              <div className="grid grid-cols-4 border-b border-line">
+              <div className="grid grid-cols-4 max-sm:grid-cols-2 border-b border-line">
                 <Figure label="Cash" value={fmtNumber(agent.cash, 2)} />
                 <Figure label="Equity" value={fmtNumber(agent.equity, 2)} />
                 <Figure
@@ -396,7 +399,7 @@ export function AgentDrawer({
 
               {agent.stats !== null && agent.stats !== undefined && (
                 <Section title="Activity">
-                  <div className="grid grid-cols-4 pb-1">
+                  <div className="grid grid-cols-4 max-sm:grid-cols-2 pb-1">
                     {STATS.map(([key, label]) => (
                       <Figure key={key} label={label} value={fmtInt(agent.stats?.[key])} />
                     ))}
@@ -424,8 +427,7 @@ export function AgentDrawer({
             </>
           )}
         </div>
-      </aside>
-    </div>,
-    document.body,
+      </div>
+    </dialog>
   );
 }

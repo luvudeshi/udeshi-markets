@@ -46,26 +46,26 @@ export function OpenOrders({
   return (
     <section data-testid="open-orders" aria-label="Your open orders" className="flex flex-col">
       <header className="flex h-6 items-center justify-between border-y border-line bg-raised px-2.5">
-        <h3 className="label-caps">Your open orders · {symbol}</h3>
+        <h3 className="font-medium">Your open orders · {symbol}</h3>
         <span className="num text-2xs text-faint">{list === undefined ? "" : list.length}</span>
       </header>
       {problem !== null && (
-        <div role="alert" className="px-2.5 py-1 text-[11px] text-ask">
+        <div role="alert" className="px-2.5 py-1 text-data text-ask">
           {problem.code} · {problem.message}
         </div>
       )}
       {orders.error !== null && (
-        <div role="alert" className="px-2.5 py-1 text-[11px] text-ask">
+        <div role="alert" className="px-2.5 py-1 text-data text-ask">
           Could not load your orders: {describeError(orders.error).message}
         </div>
       )}
       {list === undefined ? (
-        orders.error === null && <div className="px-2.5 py-2 text-[11px] text-faint">Loading…</div>
+        orders.error === null && <div className="px-2.5 py-2 text-data text-faint">Loading…</div>
       ) : list.length === 0 ? (
-        <div className="px-2.5 py-2 text-[11px] text-faint">No resting orders</div>
+        <div className="px-2.5 py-2 text-data text-faint">No resting orders</div>
       ) : (
         <div role="table" aria-label="Open orders" className="flex flex-col">
-          <div role="row" className={`label-caps h-[18px] px-2.5 ${COLUMNS}`}>
+          <div role="row" className={`label-caps h-(--row) px-2.5 ${COLUMNS}`}>
             <span role="columnheader">Side</span>
             <span role="columnheader" className="text-right">
               Price
@@ -86,7 +86,7 @@ export function OpenOrders({
               key={order.order_id}
               data-testid="open-order-row"
               data-order-id={order.order_id}
-              className={`num h-[22px] px-2.5 text-[11px] hover:bg-hover ${COLUMNS}`}
+              className={`num h-(--row-tap) px-2.5 text-data hover:bg-hover ${COLUMNS}`}
             >
               <span role="cell" className={order.side === "buy" ? "text-bid" : "text-ask"}>
                 {order.side === "buy" ? "BUY" : "SELL"}
@@ -104,7 +104,7 @@ export function OpenOrders({
               <span role="cell" className="flex justify-end">
                 <Button
                   tone="ghost"
-                  className="h-[18px] px-1.5"
+                  className="h-(--row) px-1.5 touch:h-10"
                   disabled={cancelling !== null}
                   onClick={() => void cancel(order.order_id)}
                   aria-label={`Cancel order ${order.order_id}`}

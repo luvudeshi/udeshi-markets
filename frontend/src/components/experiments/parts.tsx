@@ -10,7 +10,7 @@ const STATUS_LOOK: Record<ExperimentStatus, { text: string; dot: string }> = {
   running: { text: "text-accent", dot: "bg-accent animate-pulse" },
   completed: { text: "text-bid", dot: "bg-bid" },
   failed: { text: "text-ask", dot: "bg-ask" },
-  cancelled: { text: "text-faint", dot: "bg-faint" },
+  cancelled: { text: "text-faint", dot: "bg-rule" },
 };
 
 export function StatusBadge({ status }: { status: ExperimentStatus }) {
@@ -52,7 +52,7 @@ export function Progress({
       >
         <div className={`h-full ${color}`} style={{ width: filled }} />
       </div>
-      <span className="num shrink-0 text-[10.5px] text-muted">
+      <span className="num shrink-0 text-2xs text-muted">
         {done}/{total}
       </span>
     </div>
@@ -71,7 +71,7 @@ export function ErrorNote({ error, testId }: { error: unknown; testId?: string }
     <div
       role="alert"
       data-testid={testId}
-      className="border-l-2 border-ask bg-ask-soft px-2 py-1.5 text-[11px] leading-4 text-ask"
+      className="border-l-2 border-ask bg-ask-soft px-2 py-1.5 text-data leading-4 text-ask"
     >
       {errorLines(error).map((line, index) => (
         <div key={index} className={index === 0 ? "" : "text-ask/80"}>
@@ -85,9 +85,9 @@ export function ErrorNote({ error, testId }: { error: unknown; testId?: string }
 /** Classes for a compact native select; each use adds its own height and width (the shared
  * Select primitive is a full-width form field). */
 export const COMPACT_SELECT =
-  "num min-w-0 rounded-[2px] border border-line-strong bg-bg px-1.5 text-text focus:border-accent/70 focus:outline-none disabled:opacity-50";
+  "num min-w-0 rounded-[2px] border border-control bg-bg px-1.5 text-text focus:border-accent/70 focus:outline-none disabled:opacity-50";
 
 /** A small heading inside a panel. */
 export function SubHeading({ children }: { children: ReactNode }) {
-  return <div className="label-caps border-b border-line pb-1 text-text/70">{children}</div>;
+  return <div className="label-caps border-b border-line pb-1 text-muted">{children}</div>;
 }

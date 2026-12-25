@@ -33,12 +33,12 @@ export function TicketResult({ outcome, decimals }: { outcome: Outcome; decimals
         data-testid="ticket-result"
         data-status="error"
         role="alert"
-        className="border border-ask/40 bg-ask-soft px-2 py-1.5 text-[11px]"
+        className="border border-ask/40 bg-ask-soft px-2 py-1.5 text-data"
       >
         <span className="num text-ask">{outcome.problem.code}</span>
         <span className="text-text"> · {outcome.problem.message}</span>
         {outcome.problem.lines.map((line) => (
-          <div key={line} className="text-text/80">
+          <div key={line} className="text-text">
             {line}
           </div>
         ))}
@@ -53,7 +53,7 @@ export function TicketResult({ outcome, decimals }: { outcome: Outcome; decimals
       data-testid="ticket-result"
       data-status={order.status}
       role="status"
-      className="flex flex-col gap-1 border border-line bg-raised px-2 py-1.5 text-[11px]"
+      className="flex flex-col gap-1 border border-line bg-raised px-2 py-1.5 text-data"
     >
       <div className="flex items-center justify-between gap-2">
         <span className={`label-caps border px-1 ${status.tone}`}>{status.label}</span>

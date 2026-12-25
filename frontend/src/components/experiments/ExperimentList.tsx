@@ -47,7 +47,7 @@ export function ExperimentList({
                 total={experiment.runs_total}
                 status={experiment.status}
               />
-              <div className="num flex justify-between text-[10.5px] text-muted">
+              <div className="num flex justify-between text-2xs text-muted">
                 <span>{experiment.id}</span>
                 <span>
                   {experiment.points} {experiment.points === 1 ? "point" : "points"} ·{" "}

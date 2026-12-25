@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { Empty } from "@/components/ui/Panel";
+import { SkeletonRows } from "@/components/ui/Skeleton";
 import { Segmented } from "@/components/ui/controls";
 import { DASH, decimalsOf, fmtInt, fmtNumber, fmtSimTime, participantTag } from "@/lib/format";
 import { useTerminal } from "@/lib/stream/store";
@@ -64,7 +65,7 @@ export function TradeTape() {
 
   return (
     <div className="flex h-full flex-col" data-testid="trade-tape">
-      <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-line px-2.5">
+      <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-line px-2.5 touch:h-12">
         <Segmented<Scope>
           label="Tape filter"
           options={["all", "selected"]}
@@ -73,16 +74,28 @@ export function TradeTape() {
           format={(value) => (value === "all" ? "All" : (selected ?? "Selected"))}
           disabled={selected === null}
         />
-        <span className="label-caps" data-testid="tape-count">
-          {executions.length === 0 ? "No trades" : `Last ${executions.length}`}
+        <span className="text-2xs text-muted" data-testid="tape-count">
+          {symbols.length === 0
+            ? ""
+            : executions.length === 0
+              ? "No trades"
+              : `Last ${executions.length}`}
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {executions.length === 0 ? (
+      {/* Focusable, so that the keyboard can scroll it. */}
+      <div
+        className="min-h-0 flex-1 overflow-auto lg:overscroll-contain"
+        tabIndex={0}
+        role="region"
+        aria-label="Executions"
+      >
+        {symbols.length === 0 ? (
+          <SkeletonRows rows={16} columns={["24%", "12%", "14%", "8%", "12%", "12%"]} />
+        ) : executions.length === 0 ? (
           <Empty>No executions yet</Empty>
         ) : (
           <table
-            className="w-full border-collapse text-[11px] whitespace-nowrap"
+            className="w-full border-collapse text-data whitespace-nowrap"
             aria-label="Trade tape"
           >
             <thead>
@@ -111,6 +124,7 @@ export function TradeTape() {
               {executions.map(({ symbol, decimals, trade }) => {
                 const buyer = party(trade.buyer);
                 const seller = party(trade.seller);
+                const time = fmtSimTime(trade.time_seconds, true);
                 const aggressorBuys = trade.aggressor_side === "buy";
                 return (
                   <tr
@@ -118,14 +132,16 @@ export function TradeTape() {
                     data-testid="tape-row"
                     data-trade-id={trade.trade_id}
                     data-symbol={symbol}
-                    className={`h-[18px] border-b border-line/40 ${
+                    className={`animate-enter h-(--row) border-b border-line/40 ${
                       buyer.you || seller.you ? "bg-accent-soft" : "hover:bg-hover"
                     }`}
                   >
                     <td className="num pr-1 pl-2.5 text-muted">
-                      {fmtSimTime(trade.time_seconds, true)}
+                      {time.slice(0, 8)}
+                      {/* A narrow panel shows whole seconds, and keeps the seller in view. */}
+                      <span className="hidden @min-[21.5rem]:inline">{time.slice(8)}</span>
                     </td>
-                    <td className="px-1 text-text/85">{symbol}</td>
+                    <td className="px-1 text-text">{symbol}</td>
                     <td
                       className={`num px-1 text-right ${aggressorBuys ? "text-bid" : "text-ask"}`}
                       title={aggressorBuys ? "Buyer initiated" : "Seller initiated"}
@@ -134,13 +150,13 @@ export function TradeTape() {
                     </td>
                     <td className="num px-1 text-right text-text">{fmtInt(trade.quantity)}</td>
                     <td
-                      className={`num px-1 ${buyer.you ? "font-medium text-accent" : "text-text/80"}`}
+                      className={`num px-1 ${buyer.you ? "font-medium text-accent" : "text-text"}`}
                       data-col="buyer"
                     >
                       {buyer.tag}
                     </td>
                     <td
-                      className={`num pr-2.5 pl-1 ${seller.you ? "font-medium text-accent" : "text-text/80"}`}
+                      className={`num pr-2.5 pl-1 ${seller.you ? "font-medium text-accent" : "text-text"}`}
                       data-col="seller"
                     >
                       {seller.tag}

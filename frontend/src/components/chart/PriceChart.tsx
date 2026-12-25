@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Panel } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/controls";
+import { useFlash } from "@/components/ui/useFlash";
 import { useApi } from "@/lib/api-context";
 import {
   DASH,
@@ -186,7 +187,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
       wickUpColor: PALETTE.bid,
       wickDownColor: PALETTE.ask,
       borderVisible: false,
-      priceLineColor: PALETTE.faint,
+      priceLineColor: PALETTE.rule,
       priceLineStyle: LineStyle.Dashed,
     });
     const volume = chart.addSeries(
@@ -282,23 +283,28 @@ export function PriceChart({ className = "" }: { className?: string }) {
   const summaryDecimals = summary === undefined ? 2 : decimalsOf(summary.tick_size);
 
   let overlay: string | null = null;
-  if (simulationId === null) overlay = "No simulation selected";
+  if (simulationId === null) overlay = null;
   else if (selected === undefined) overlay = "Waiting for market data";
   else if (bars.length === 0) overlay = "No bars yet";
 
   return (
     <Panel
       className={className}
+      // On a phone the intervals are all the header holds: they fill it.
+      headerClassName="max-md:px-0 max-md:[&_[role=radio]]:flex-1 max-md:[&_[role=radiogroup]]:w-full max-md:[&_[role=radiogroup]]:border-0 max-md:[&>div:last-child]:flex-1"
       title={
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <h2 className="label-caps text-text/80">Chart</h2>
+        <div className="flex min-w-0 items-baseline gap-2.5 whitespace-nowrap max-md:*:not-first:hidden">
+          {/* A phone names the market and its price in the chips above. */}
+          <h2 className="sr-only">Chart</h2>
           {summary !== undefined && (
             <>
-              <span className="num text-[11.5px] font-medium text-text">{summary.symbol}</span>
-              <span className="num text-[11.5px] text-text">
-                {fmtNumber(summary.last_price, summaryDecimals)}
-              </span>
-              <span className={`num text-[11px] ${signClass(summary.change)}`}>
+              <span className="text-figure font-medium">{summary.symbol}</span>
+              <LastPrice
+                key={summary.symbol}
+                price={summary.last_price}
+                decimals={summaryDecimals}
+              />
+              <span className={`num text-data ${signClass(summary.change)}`}>
                 {fmtSigned(summary.change, summaryDecimals)} ({fmtPercent(summary.change_percent)})
               </span>
             </>
@@ -328,7 +334,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
         data-prints={placedTrades}
       >
         <div
-          className="num flex h-6 shrink-0 items-center gap-3 overflow-hidden border-b border-line/60 px-2.5 text-[10.5px] whitespace-nowrap text-muted"
+          className="num flex h-6 shrink-0 items-center gap-3 overflow-hidden border-b border-line/60 px-2.5 text-2xs whitespace-nowrap text-muted"
           data-testid="chart-legend"
         >
           {legendBar === undefined ? (
@@ -375,7 +381,7 @@ export function PriceChart({ className = "" }: { className?: string }) {
           {pending && (
             // Only if it takes noticeably long: normally the bars are there within a frame or two.
             <div
-              className="appear-late pointer-events-none absolute inset-x-0 top-2 text-center text-[11px] text-muted"
+              className="appear-late pointer-events-none absolute inset-x-0 top-2 text-center text-data text-muted"
               role="status"
             >
               Loading {selected.symbol} at {intervalLabel(selectedInterval ?? 0)}
@@ -384,6 +390,16 @@ export function PriceChart({ className = "" }: { className?: string }) {
         </div>
       </div>
     </Panel>
+  );
+}
+
+/** The last price, flashing the way it moved. */
+function LastPrice({ price, decimals }: { price: number | null; decimals: number }) {
+  const element = useFlash<HTMLSpanElement>(price);
+  return (
+    <span ref={element} className="num text-figure">
+      {fmtNumber(price, decimals)}
+    </span>
   );
 }
 

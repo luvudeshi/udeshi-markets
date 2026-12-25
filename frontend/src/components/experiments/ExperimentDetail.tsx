@@ -15,12 +15,12 @@ import { PointsTable, SummaryTable } from "./tables";
 
 const PREFERRED_METRIC = "spread_bps";
 const LINK =
-  "inline-flex h-6 items-center rounded-[2px] border border-line-strong bg-raised px-2 text-[11px] font-medium text-text hover:bg-hover";
+  "inline-flex h-6 items-center touch:h-11 touch:px-3 rounded-[2px] border border-line-strong bg-raised px-2 text-data font-medium text-text hover:bg-hover";
 
 /** The right-hand side. On wide screens: a header across, then two rows of two panels that
  * fill the window. Narrower: one column of panels that scrolls, so no table is cut short. */
 export const DETAIL_GRID =
-  "grid min-h-0 auto-rows-max grid-cols-1 content-start gap-px bg-line lg:overflow-y-auto 2xl:auto-rows-auto 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] 2xl:grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)] 2xl:content-stretch 2xl:overflow-hidden";
+  "grid min-h-0 auto-rows-max grid-cols-1 content-start gap-px lg:overflow-y-auto 2xl:auto-rows-auto 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] 2xl:grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)] 2xl:content-stretch 2xl:overflow-hidden";
 
 /**
  * One experiment: progress and actions, the distribution of a chosen metric across its points,
@@ -139,12 +139,12 @@ export function ExperimentDetail({
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-baseline gap-2">
             <span
-              className="truncate text-[13px] font-medium text-text"
+              className="truncate text-figure font-medium text-text"
               data-testid="experiment-name"
             >
               {current.name}
             </span>
-            <span className="num text-[10.5px] text-muted">{id}</span>
+            <span className="num text-2xs text-muted">{id}</span>
           </div>
           <StatusBadge status={current.status} />
           <Progress
@@ -175,7 +175,7 @@ export function ExperimentDetail({
         actions={
           <select
             aria-label="Metric"
-            className={`${COMPACT_SELECT} h-5 w-56 text-[10.5px]`}
+            className={`${COMPACT_SELECT} h-6 w-56 text-2xs touch:h-10`}
             value={metric}
             disabled={metrics.length === 0}
             onChange={(event) => setChosenMetric(event.target.value)}
@@ -202,7 +202,7 @@ export function ExperimentDetail({
           />
         )}
       </Panel>
-      <Panel title="Points" className="max-2xl:max-h-[320px]">
+      <Panel title="Points" className="md:max-2xl:max-h-[320px]">
         <PointsTable
           points={points}
           metric={metric}
@@ -212,7 +212,7 @@ export function ExperimentDetail({
       </Panel>
       <Panel
         title={point === undefined ? "Summary" : `Summary · ${pointName(point)}`}
-        className="max-2xl:max-h-[600px]"
+        className="md:max-2xl:max-h-[600px]"
       >
         <SummaryTable point={point} metric={metric} onSelectMetric={setChosenMetric} />
       </Panel>
@@ -225,7 +225,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline gap-1.5">
       <span className="label-caps">{label}</span>
-      <span className="num text-[11px] text-text">{value}</span>
+      <span className="num text-data text-text">{value}</span>
     </div>
   );
 }

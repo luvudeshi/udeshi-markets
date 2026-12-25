@@ -177,7 +177,7 @@ function Plot({
               dy="0.32em"
               textAnchor="end"
               fill={COLORS.label}
-              className="num text-[10px]"
+              className="num text-2xs"
             >
               {tick(value)}
             </text>
@@ -307,7 +307,7 @@ function Plot({
                 y={(plotTop + plotBottom) / 2}
                 textAnchor="middle"
                 fill={COLORS.label}
-                className="text-[10.5px]"
+                className="text-2xs"
               >
                 {column.point.runs === 0 ? "no runs yet" : "undefined"}
               </text>
@@ -317,16 +317,16 @@ function Plot({
               y={plotBottom + 14}
               textAnchor="middle"
               fill={column.point.point === selectedPoint ? "var(--color-text)" : COLORS.label}
-              className="num text-[10px]"
+              className="num text-2xs"
             >
-              {truncate(name, Math.max(6, Math.floor(band / 6.2)))}
+              {truncate(name, Math.max(6, Math.floor(band / 6.8)))}
             </text>
             <text
               x={center}
               y={plotBottom + 26}
               textAnchor="middle"
               fill="var(--color-faint)"
-              className="num text-[9.5px]"
+              className="num text-2xs"
             >
               n={s?.count ?? 0}
             </text>
@@ -339,7 +339,7 @@ function Plot({
           y={(plotTop + plotBottom) / 2}
           textAnchor="middle"
           fill={COLORS.label}
-          className="text-[11px]"
+          className="text-data"
         >
           No values for this metric yet
         </text>
@@ -355,7 +355,7 @@ function truncate(text: string, length: number): string {
 function Legend() {
   const item = "flex items-center gap-1";
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-2.5 py-1 text-[10.5px] text-muted">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-2.5 py-1 text-2xs text-muted">
       <span className={item}>
         <svg width="12" height="10" aria-hidden="true">
           <rect x="1" y="1" width="10" height="8" fill={COLORS.boxFill} stroke={COLORS.box} />
