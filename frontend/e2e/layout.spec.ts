@@ -33,6 +33,29 @@ function smallTargets(page: Page, size: number) {
   }, size);
 }
 
+/** One finger, moved step by step: on Linux, Chromium's own synthetic scroll gesture (CDP's
+ * synthesizeScrollGesture) goes down and up without ever moving. */
+async function touch(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+    session.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+    });
+  return {
+    async swipeUp(x: number, y: number) {
+      await send("touchStart", x, y);
+      for (let moved = 10; moved <= 90; moved += 10) await send("touchMove", x, y - moved);
+      await send("touchEnd");
+    },
+    async hold(x: number, y: number) {
+      await send("touchStart", x, y);
+      await page.waitForTimeout(400);
+      await send("touchEnd");
+    },
+  };
+}
+
 async function violations(page: Page) {
   await page.addScriptTag({ path: AXE });
   return page.evaluate(async () => {
@@ -95,21 +118,12 @@ test.describe("on a phone", () => {
     await openTerminal(page);
     await expect(page.getByTestId("book-bid-row").first()).toBeAttached();
     const main = page.locator("main");
-    const session = await page.context().newCDPSession(page);
+    const finger = await touch(page);
     for (const id of ["chart", "orderbook"]) {
       await main.evaluate((element) => (element.scrollTop = 0));
-      // Again if it did not take: a page still busy drawing can swallow a finger's first swipe.
-      await expect(async () => {
-        const box = (await page.getByTestId(id).boundingBox())!;
-        await session.send("Input.synthesizeScrollGesture", {
-          x: 150,
-          y: box.y + (id === "chart" ? box.height / 2 : 30),
-          yDistance: -90,
-          speed: 300, // A finger's pace: at the default, the whole swipe fits in five frames.
-          gestureSourceType: "touch",
-        });
-        expect(await main.evaluate((element) => element.scrollTop), id).toBeGreaterThan(0);
-      }).toPass({ timeout: 15_000 });
+      const box = (await page.getByTestId(id).boundingBox())!;
+      await finger.swipeUp(150, box.y + (id === "chart" ? box.height / 2 : 30));
+      await expect.poll(() => main.evaluate((element) => element.scrollTop), id).toBeGreaterThan(0);
     }
   });
 
@@ -118,22 +132,11 @@ test.describe("on a phone", () => {
     await steppedMarket(request, 8_000);
     await openTerminal(page);
     await expect(page.getByTestId("book-bid-row").first()).toBeAttached();
-    const session = await page.context().newCDPSession(page);
+    const finger = await touch(page);
     const box = (await page.getByTestId("chart").boundingBox())!;
     const y = box.y + box.height / 2;
-    // Held long enough for the chart to follow the finger with its crosshair.
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: 150, y }],
-    });
-    await page.waitForTimeout(400);
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await session.send("Input.synthesizeScrollGesture", {
-      x: 150,
-      y,
-      yDistance: -90,
-      gestureSourceType: "touch",
-    });
+    await finger.hold(150, y); // Long enough for the chart's crosshair to follow it.
+    await finger.swipeUp(150, y);
     await expect
       .poll(() => page.locator("main").evaluate((element) => element.scrollTop))
       .toBeGreaterThan(0);
