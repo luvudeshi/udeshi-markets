@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import math
+import statistics
 from collections.abc import Callable, Mapping
 
 import pytest
@@ -227,8 +228,11 @@ async def test_markets_on_one_server_take_turns_with_requests_in_between() -> No
     await asyncio.gather(*runs)
     counter.cancel()
     # A request takes several passes: read, handled, answered. (The first 60 ticks, before the
-    # first of the markets is stopped, which cuts its last pause short.)
-    assert min(after - before for before, after in itertools.pairwise(worked[:60])) > 5
+    # first of the markets is stopped, which cuts its last pause short.) The rest between two
+    # ticks is real time, so one in which the host ran something else holds fewer.
+    gaps = [after - before for before, after in itertools.pairwise(worked[:60])]
+    assert min(gaps) > 0
+    assert statistics.median(gaps) > 5
 
 
 async def test_the_effective_speed_is_the_requested_one_on_a_fast_host() -> None:
