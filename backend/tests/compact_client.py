@@ -80,8 +80,9 @@ class Client:
                 self.agents = {agent["id"]: agent for agent in message["agents"]}
             case "news":
                 self.news.append(body)
-            case "event":
-                self.events.append(body)
+            case "event":  # A new one, or one held already with another reaction.
+                others = [event for event in self.events if event["id"] != body["id"]]
+                self.events = sorted([*others, body], key=lambda event: event["id"])
             case "closed":
                 self.closed = True
             case other:

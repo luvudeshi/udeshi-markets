@@ -440,14 +440,51 @@ class PortfolioOut(_Model):
 # ---- Visitor events, inputs and presets ----------------------------------------------------------
 
 
+class ReactionOut(_Model):
+    """Where the price was some time after an event."""
+
+    after_seconds: float = Field(description="Simulated seconds since the event.")
+    price: float
+    change_percent: float = Field(description="Change since ``price_before``.")
+
+
+class ActivityOut(_Model):
+    """A volatile spell beside the time just before it, over equally many whole bars."""
+
+    seconds: float = Field(description="Length of each of the two windows.")
+    trades_before: int = Field(description="Trades in all markets.")
+    trades_during: int
+    range_percent_before: float = Field(
+        description="High minus low of the traded prices, in percent of the low: the mean over "
+        "the markets that traded."
+    )
+    range_percent_during: float
+
+
 class EventOut(_Model):
-    """An event a visitor caused."""
+    """An event a visitor caused, and what the market did then. ``reactions`` and ``activity``
+    fill up as simulated time passes; the fields of other types are None."""
 
     id: int = Field(description="1, 2, ... in the order they happened in this run.")
     type: EventTypeName
     time_seconds: float
     symbol: str | None = Field(description="None for market-wide events.")
     description: str
+    change_percent: float | None = Field(description="Of the value: news and shocks.")
+    side: SideName | None = Field(description="Of a forced order.")
+    quantity: int | None = Field(description="Of a forced order.")
+    filled_quantity: int | None = Field(description="Of a forced order.")
+    average_price: float | None = Field(description="Of a forced order that filled.")
+    seconds: float | None = Field(description="Length of a volatile spell.")
+    price_before: float | None = Field(
+        description="The midprice just before the event (the last trade's price if a side of the "
+        "book was empty). None for market-wide events."
+    )
+    reactions: list[ReactionOut] = Field(
+        description="The price 1, 10, 30, 60 and 120 simulated seconds later, as far as that has "
+        "come. Not for market-wide events."
+    )
+    activity: ActivityOut | None = Field(description="Of a volatile spell, once it is over.")
 
 
 class InputOut(_Model):

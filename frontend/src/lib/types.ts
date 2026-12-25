@@ -41,6 +41,12 @@ export type PositionOut = Schemas["PositionOut"];
 export type OrderReportOut = Schemas["OrderReportOut"];
 export type NewsOut = Schemas["NewsOut"];
 export type EventOut = Schemas["EventOut"];
+export type EventIn =
+  | Schemas["NewsEventIn"]
+  | Schemas["ShockEventIn"]
+  | Schemas["LiquidityEventIn"]
+  | Schemas["VolatilityEventIn"];
+export type EventKind = EventOut["type"];
 
 export type AnalyticsOut = Schemas["AnalyticsOut"];
 export type MarketMetrics = Schemas["MarketMetrics"];

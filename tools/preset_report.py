@@ -11,7 +11,8 @@ table in docs/simulation-engine.md come from this.
 
 With ``--reaction`` it instead measures what a visitor's event does in the ``liquid`` preset:
 each seed runs twice, with and without the event, and the table gives the difference between the
-two midprices (median over seeds and instruments) some seconds later.
+two midprices (median over seeds and instruments) some seconds later. A second table counts the
+trades, and measures the range of prices, in and before a minute of high volatility.
 """
 
 from __future__ import annotations
@@ -156,6 +157,7 @@ EVENTS: dict[str, Callable[[int], ExternalEvent]] = {
     "News, +3%": lambda i: NewsEvent(i, deterministic_log(1.03), "good news"),
     "Unannounced shock, +3%": lambda i: ShockEvent(i, deterministic_log(1.03)),
     "Forced sale of 200": lambda i: LiquidityEvent(i, Side.SELL, 200),
+    "Forced purchase of 200": lambda i: LiquidityEvent(i, Side.BUY, 200),
     "High volatility for 120 s": lambda _: VolatilityEvent(120 * SECOND),
 }
 
@@ -178,6 +180,47 @@ def reaction(job: tuple[str, int, int]) -> list[float | None]:
             None if without is None or with_event is None else (with_event / without - 1) * 10_000
         )
     return moves
+
+
+SPELL_SECONDS = 60
+
+
+def spell(seed: int) -> tuple[tuple[int, float], ...]:
+    """Trades in all markets and mean high-low range in percent, over the minute before a
+    volatile spell, over the spell, and over the same minute without it."""
+    windows = []
+    for volatile in (True, False):
+        simulation = simulation_of("liquid", seed)
+        simulation.run_until(EVENT_AT * SECOND)
+        if volatile:
+            simulation.apply_event(VolatilityEvent(SPELL_SECONDS * SECOND))
+        simulation.run_until((EVENT_AT + SPELL_SECONDS) * SECOND)
+        for start in (EVENT_AT - SPELL_SECONDS, EVENT_AT):
+            trades, ranges = 0, []
+            for i in range(simulation.exchange.instrument_count):
+                bars = simulation.recorder.bars(i)[start : start + SPELL_SECONDS]
+                trades += sum(bar.trade_count for bar in bars)
+                traded = [bar for bar in bars if bar.trade_count]
+                low = min(bar.low for bar in traded)
+                ranges.append((max(bar.high for bar in traded) / low - 1) * 100)
+            windows.append((trades, statistics.fmean(ranges)))
+    before, during, _, without = windows
+    return before, during, without
+
+
+def spell_report(seeds: Sequence[int], jobs: int) -> str:
+    with ProcessPoolExecutor(jobs) as pool:
+        spells = list(pool.map(spell, seeds))
+    more = sum(during[0] > before[0] for before, during, _ in spells)
+    wider = sum(during[1] > before[1] for before, during, _ in spells)
+    names = ("The minute before", "The volatile minute", "The same minute without it")
+    lines = ["| | Trades | High-low range, % |", "| --- | ---: | ---: |"]
+    for name, column in zip(names, zip(*spells, strict=True), strict=True):
+        trades = statistics.median(trades for trades, _ in column)
+        lines.append(f"| {name} | {trades:.0f} | {statistics.median(r for _, r in column):.2f} |")
+    runs = len(spells)
+    return "\n".join([*lines, "", f"More trades than before in {more} of {runs} runs, "
+                      f"a wider range in {wider}."])  # fmt: skip
 
 
 def reaction_report(seeds: Sequence[int], jobs: int) -> str:
@@ -214,6 +257,8 @@ def main() -> None:
     seeds = range(1, args.seeds + 1)
     if args.reaction:
         print(reaction_report(seeds, args.jobs))
+        print()
+        print(spell_report(seeds, args.jobs))
         return
     table, results = report(seeds, args.minutes, args.jobs)
     print(table)

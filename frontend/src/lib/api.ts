@@ -12,6 +12,8 @@ import type {
   BarOut,
   CancelOut,
   ComparisonResultOut,
+  EventIn,
+  EventOut,
   ExperimentDetailOut,
   ExperimentIn,
   ExperimentOut,
@@ -102,6 +104,8 @@ export interface Api {
   /** Everything that made the run: its full configuration, and what was done to it. */
   inputs(id: string): Promise<InputsOut>;
   presets(): Promise<PresetOut[]>;
+  /** Causes an event in the market: news, a hidden shock, a forced order, a volatile spell. */
+  causeEvent(id: string, event: EventIn): Promise<EventOut>;
 
   markets(simulationId: string): Promise<MarketOut[]>;
   market(simulationId: string, symbol: string): Promise<MarketDetailOut>;
@@ -136,6 +140,8 @@ export interface Api {
   deleteExperiment(id: string): Promise<void>;
   compare(a: string, pointA: number, b: string, pointB: number): Promise<ComparisonResultOut>;
 
+  /** What was done to a simulation from outside, from which its run can be reproduced. */
+  inputsUrl(id: string): string;
   /** Download links (CSV), for plain anchors. */
   runsCsvUrl(id: string): string;
   summaryCsvUrl(id: string): string;
@@ -206,6 +212,7 @@ export function createApi(baseUrl: string): Api {
     analytics: (id) => get(`/api/simulations/${id}/analytics`),
     inputs: (id) => get(`/api/simulations/${id}/inputs`),
     presets: () => get("/api/presets"),
+    causeEvent: (id, event) => post(`/api/simulations/${id}/events`, event),
 
     markets: (simulationId) => get("/api/markets", sim(simulationId)),
     market: (simulationId, symbol) => get(symbolPath(symbol), sim(simulationId)),
@@ -246,6 +253,7 @@ export function createApi(baseUrl: string): Api {
     compare: (a, pointA, b, pointB) =>
       get("/api/experiments/compare", compareQuery(a, pointA, b, pointB)),
 
+    inputsUrl: (id) => url(`/api/simulations/${id}/inputs`),
     runsCsvUrl: (id) => url(`/api/experiments/${id}/runs.csv`),
     summaryCsvUrl: (id) => url(`/api/experiments/${id}/summary.csv`),
     compareCsvUrl: (a, pointA, b, pointB) =>

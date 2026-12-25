@@ -443,6 +443,7 @@ class LiveSession:
                 processed += simulation.step(min(SLICE_EVENTS, events - processed))
                 if self.observer is not None:
                     self.observer.observe()
+                self.events.observe()
                 if processed >= events:
                     break
                 if time.perf_counter() >= deadline:

@@ -5,9 +5,11 @@ import { Activity, type ReactNode } from "react";
 
 import { AccountSync } from "@/components/account/AccountSync";
 import { OrderBook } from "@/components/book/OrderBook";
+import { Commands } from "@/components/commands/Commands";
 import { useControls } from "@/components/controls/controls-store";
 import { SimulationControls } from "@/components/controls/SimulationControls";
 import { Leaderboard } from "@/components/leaderboard/Leaderboard";
+import { EventAnnouncer } from "@/components/news/EventAnnouncer";
 import { NewsFeed } from "@/components/news/NewsFeed";
 import { MarketOverview } from "@/components/overview/MarketOverview";
 import { ExecutionPanel } from "@/components/shell/ExecutionPanel";
@@ -73,6 +75,8 @@ export default function TerminalPage() {
       <SessionBanner />
       <TerminalStream />
       <AccountSync />
+      <EventAnnouncer />
+      <Commands />
       <LiveTitle />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <main

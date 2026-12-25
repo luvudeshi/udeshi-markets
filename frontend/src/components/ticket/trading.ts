@@ -181,11 +181,12 @@ function setCancelling(ids: readonly number[], on: boolean): void {
   });
 }
 
+/** Whether they were cancelled. */
 async function cancelling(
   simulationId: string,
   ids: readonly number[],
   call: () => Promise<unknown>,
-): Promise<void> {
+): Promise<boolean> {
   // Order ids start over with every run and simulation: the answer is about those shown then.
   const { run } = useTerminal.getState();
   const elsewhere = () => {
@@ -195,10 +196,11 @@ async function cancelling(
   setCancelling(ids, true);
   try {
     await call();
-    if (elsewhere()) return;
+    if (elsewhere()) return false;
     changeOrders((orders) => orders.filter((order) => !ids.includes(order.order_id)));
+    return true;
   } catch (error) {
-    if (elsewhere()) return;
+    if (elsewhere()) return false;
     const problem = describeError(error);
     if (problem.code === "not_yours") useTicket.getState().refused(simulationId);
     if (problem.code === "order_not_found") {
@@ -212,6 +214,7 @@ async function cancelling(
       const what = problem.code === "network_error" ? "It may not have been cancelled." : detail;
       toast({ title, tone: "error", detail: what ?? undefined });
     }
+    return false;
   } finally {
     if (!elsewhere()) {
       setCancelling(ids, false);
@@ -220,22 +223,24 @@ async function cancelling(
   }
 }
 
-export function cancelOrder(
+export async function cancelOrder(
   api: Api,
   simulationId: string,
   symbol: string,
   orderId: number,
 ): Promise<void> {
-  if (useAccount.getState().cancelling.has(orderId)) return Promise.resolve();
-  return cancelling(simulationId, [orderId], () => api.cancelOrder(simulationId, symbol, orderId));
+  if (useAccount.getState().cancelling.has(orderId)) return;
+  await cancelling(simulationId, [orderId], () => api.cancelOrder(simulationId, symbol, orderId));
 }
 
-/** Cancels the visitor's resting orders in every market. */
-export function cancelAll(api: Api, simulationId: string): Promise<void> {
+/** Cancels the visitor's resting orders in every market, and returns how many there were (0 if
+ * nothing was cancelled). */
+export async function cancelAll(api: Api, simulationId: string): Promise<number> {
   const { orders, cancelling: under } = useAccount.getState();
   const ids = orders.map((order) => order.order_id);
-  if (ids.length === 0 || ids.every((id) => under.has(id))) return Promise.resolve();
-  return cancelling(simulationId, ids, () => api.cancelAllOrders(simulationId));
+  if (ids.length === 0 || ids.every((id) => under.has(id))) return 0;
+  const done = await cancelling(simulationId, ids, () => api.cancelAllOrders(simulationId));
+  return done ? ids.length : 0;
 }
 
 /**

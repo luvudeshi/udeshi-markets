@@ -225,10 +225,26 @@ describe("reduce", () => {
       time_seconds: id,
       symbol: "ACME",
       description: "ACME's value jumped",
+      change_percent: 3,
+      side: null,
+      quantity: null,
+      filled_quantity: null,
+      average_price: null,
+      seconds: null,
+      price_before: 100,
+      reactions: [],
+      activity: null,
     });
     const start = reduce(EMPTY_STREAM, snapshot({ events: [event(1)] }));
     const after = reduce(start, { type: "event", ...event(2) });
     expect(after.events).toEqual([event(1), event(2)]);
+    // One that has a reaction now takes the place of the one held.
+    const reactions = [{ after_seconds: 1, price: 101, change_percent: 1 }];
+    const measured = reduce(after, { type: "event", ...event(1), reactions });
+    expect(measured.events).toEqual([{ ...event(1), reactions }, event(2)]);
+    // A snapshot carries only the latest: a reaction to an older one is not a new event.
+    const later = reduce(EMPTY_STREAM, snapshot({ events: [event(5)] }));
+    expect(reduce(later, { type: "event", ...event(1), reactions })).toBe(later);
   });
 
   it("tracks status, the leaderboard and deletion", () => {

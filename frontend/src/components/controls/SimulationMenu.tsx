@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useCommands } from "@/components/commands/commands-store";
+import { KeyOf } from "@/components/commands/Keys";
+import { moveMarket } from "@/components/news/news-view";
 import { NAV } from "@/components/shell/TopBar";
 import { PHONE } from "@/components/shell/view-store";
 import { useTour } from "@/components/tour/tour-store";
 import { useMediaQuery } from "@/components/ui/motion";
 import { Select } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
+import type { Shortcut } from "@/lib/commands/keys";
 import { usePoll } from "@/lib/hooks";
 import { deleteMarket, goToStart, nameOf, useMarkets } from "@/lib/markets";
 import { useOwned } from "@/lib/ownership";
@@ -33,11 +37,15 @@ function describe(simulation: SimulationOut): string {
 function Item({
   children,
   hint,
+  shortcut,
   danger = false,
+  className = "",
   ...props
 }: {
   children: ReactNode;
   hint?: string;
+  shortcut?: Shortcut;
+  className?: string;
   danger?: boolean;
   disabled?: boolean;
   "aria-disabled"?: boolean;
@@ -49,11 +57,16 @@ function Item({
       type="button"
       className={`flex min-h-8 w-full items-baseline gap-3 px-3 py-1.5 text-left hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 touch:min-h-11 touch:items-center touch:text-figure ${
         danger ? "text-ask" : "text-text"
-      }`}
+      } ${className}`}
       {...props}
     >
       <span className="shrink-0 font-medium">{children}</span>
       {hint !== undefined && <span className="text-2xs text-muted">{hint}</span>}
+      {shortcut !== undefined && (
+        <span className="ml-auto">
+          <KeyOf shortcut={shortcut} />
+        </span>
+      )}
     </button>
   );
 }
@@ -186,6 +199,41 @@ export function SimulationMenu({
             </p>
           )}
           {speed}
+        </div>
+        <div className="flex flex-col border-t border-line py-1">
+          {!watching && (
+            <Item
+              data-testid="menu-move"
+              hint="News, a shock, a big order"
+              onClick={() => {
+                close();
+                moveMarket();
+              }}
+            >
+              Move the market
+            </Item>
+          )}
+          <Item
+            data-testid="menu-commands"
+            onClick={() => {
+              close();
+              useCommands.getState().show("palette");
+            }}
+            shortcut="palette"
+          >
+            All commands
+          </Item>
+          <Item
+            data-testid="menu-shortcuts"
+            className="touch:hidden"
+            onClick={() => {
+              close();
+              useCommands.getState().show("shortcuts");
+            }}
+            shortcut="shortcuts"
+          >
+            Keyboard shortcuts
+          </Item>
         </div>
         <div className="flex flex-col border-t border-line py-1">
           <Item

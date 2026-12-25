@@ -3,24 +3,27 @@
 import { useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useCommands } from "@/components/commands/commands-store";
+import { KeyOf } from "@/components/commands/Keys";
+import { moveMarket } from "@/components/news/news-view";
 import { ConnectionStatus } from "@/components/shell/ConnectionStatus";
 import { NARROW, PHONE } from "@/components/shell/view-store";
 import { useMediaQuery } from "@/components/ui/motion";
 import { Button, Segmented } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
+import { withKey } from "@/lib/commands/keys";
 import { fmtSimTime } from "@/lib/format";
 import { useWatching } from "@/lib/role";
 import { useSimulation } from "@/lib/simulations";
 import { useTerminal, type TerminalStore } from "@/lib/stream/store";
 import type { SimulationState } from "@/lib/types";
 
-import { ACTION_TITLES, MAIN_ACTION, STEP_EVENTS, type Action, type Run } from "./actions";
+import { ACTION_TITLES, MAIN_ACTION, SPEEDS, STEP_EVENTS, type Action, type Run } from "./actions";
 import { useControls } from "./controls-store";
 import { fmtSpeed } from "./format";
 import { share } from "./share";
 import { SimulationMenu } from "./SimulationMenu";
 
-const SPEEDS: readonly number[] = [0.5, 1, 5, 10, 50, 100];
 const PHONE_BUTTON = "touch:w-11 touch:px-0 md:touch:w-auto md:touch:px-3.5";
 
 const STATE_LOOK: Record<SimulationState, string> = {
@@ -223,9 +226,9 @@ export function SimulationControls() {
     <div
       data-testid="sim-speed"
       className="flex items-center gap-2 narrow:mt-2 narrow:flex-col narrow:items-stretch narrow:gap-1 narrow:[&_[role=radiogroup]>*]:flex-1"
-      title="Simulated seconds per wall-clock second"
+      title={`Simulated seconds per second: ${withKey("slower", "slower")}, ${withKey("faster", "faster")}`}
     >
-      <span className={`label-caps ${narrow ? "" : "lg:max-xl:sr-only"}`}>Speed</span>
+      <span className={`label-caps ${narrow ? "" : "lg:max-[90rem]:sr-only"}`}>Speed</span>
       <Segmented
         options={SPEEDS}
         value={speed ?? 1}
@@ -254,7 +257,7 @@ export function SimulationControls() {
             data-testid={`sim-${main.action}`}
             disabled={state === undefined}
             aria-disabled={busy}
-            title={ACTION_TITLES[main.action]}
+            title={main.action === "reset" ? ACTION_TITLES.reset : withKey(main.label, "toggle")}
             onClick={() => act(main.action)}
             className={`w-[84px] ${PHONE_BUTTON}`}
           >
@@ -266,7 +269,11 @@ export function SimulationControls() {
               data-testid="sim-step"
               disabled={state !== "paused"}
               aria-disabled={busy}
-              title={state === "paused" ? ACTION_TITLES.step : "Pause to go step by step"}
+              title={
+                state === "paused"
+                  ? withKey(ACTION_TITLES.step, "step")
+                  : "Pause to go step by step"
+              }
               onClick={() => act("step")}
               className="max-md:hidden"
             >
@@ -325,13 +332,34 @@ export function SimulationControls() {
           <Button
             data-testid="new-simulation"
             onClick={() => useControls.getState().openDialog()}
+            title={withKey("New simulation", "new-market")}
             className="max-md:hidden"
           >
             <span>
-              New<span className="max-lg:sr-only"> simulation</span>
+              New<span className="max-[90rem]:sr-only"> simulation</span>
             </span>
           </Button>
         )}
+        {/* From where the bar has room for them; before, both are in the menu. */}
+        <Button
+          data-testid="open-move"
+          onClick={() => moveMarket()}
+          tone="accent"
+          className="max-xl:hidden narrow:hidden"
+          title="Publish news, cause a shock, send a big order"
+        >
+          Move the market
+          <span className="max-[90rem]:hidden">
+            <KeyOf shortcut="move" />
+          </span>
+        </Button>
+        <Button
+          data-testid="open-palette"
+          onClick={() => useCommands.getState().show("palette")}
+          className="text-muted max-[90rem]:hidden narrow:hidden"
+        >
+          <span className="max-2xl:sr-only">Commands</span> <KeyOf shortcut="palette" />
+        </Button>
         <SimulationMenu
           simulationId={simulationId}
           state={state}

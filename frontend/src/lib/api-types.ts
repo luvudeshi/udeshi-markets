@@ -738,6 +738,31 @@ export interface components {
             /** Trade Id */
             trade_id: number;
         };
+        /**
+         * ActivityOut
+         * @description A volatile spell beside the time just before it, over equally many whole bars.
+         */
+        ActivityOut: {
+            /**
+             * Range Percent Before
+             * @description High minus low of the traded prices, in percent of the low: the mean over the markets that traded.
+             */
+            range_percent_before: number;
+            /** Range Percent During */
+            range_percent_during: number;
+            /**
+             * Seconds
+             * @description Length of each of the two windows.
+             */
+            seconds: number;
+            /**
+             * Trades Before
+             * @description Trades in all markets.
+             */
+            trades_before: number;
+            /** Trades During */
+            trades_during: number;
+        };
         /** AgentDetailOut */
         AgentDetailOut: {
             /** Cash */
@@ -1093,16 +1118,59 @@ export interface components {
         };
         /**
          * EventOut
-         * @description An event a visitor caused.
+         * @description An event a visitor caused, and what the market did then. ``reactions`` and ``activity``
+         *     fill up as simulated time passes; the fields of other types are None.
          */
         EventOut: {
+            /** @description Of a volatile spell, once it is over. */
+            activity: components["schemas"]["ActivityOut"] | null;
+            /**
+             * Average Price
+             * @description Of a forced order that filled.
+             */
+            average_price: number | null;
+            /**
+             * Change Percent
+             * @description Of the value: news and shocks.
+             */
+            change_percent: number | null;
             /** Description */
             description: string;
+            /**
+             * Filled Quantity
+             * @description Of a forced order.
+             */
+            filled_quantity: number | null;
             /**
              * Id
              * @description 1, 2, ... in the order they happened in this run.
              */
             id: number;
+            /**
+             * Price Before
+             * @description The midprice just before the event (the last trade's price if a side of the book was empty). None for market-wide events.
+             */
+            price_before: number | null;
+            /**
+             * Quantity
+             * @description Of a forced order.
+             */
+            quantity: number | null;
+            /**
+             * Reactions
+             * @description The price 1, 10, 30, 60 and 120 simulated seconds later, as far as that has come. Not for market-wide events.
+             */
+            reactions: components["schemas"]["ReactionOut"][];
+            /**
+             * Seconds
+             * @description Length of a volatile spell.
+             */
+            seconds: number | null;
+            /**
+             * Side
+             * @description Of a forced order.
+             */
+            side: ("buy" | "sell") | null;
             /**
              * Symbol
              * @description None for market-wide events.
@@ -1912,6 +1980,24 @@ export interface components {
              * @description What to look at once it runs.
              */
             watch: string;
+        };
+        /**
+         * ReactionOut
+         * @description Where the price was some time after an event.
+         */
+        ReactionOut: {
+            /**
+             * After Seconds
+             * @description Simulated seconds since the event.
+             */
+            after_seconds: number;
+            /**
+             * Change Percent
+             * @description Change since ``price_before``.
+             */
+            change_percent: number;
+            /** Price */
+            price: number;
         };
         /** RunOut */
         RunOut: {

@@ -3,6 +3,7 @@
 import { Activity } from "react";
 
 import { PortfolioPanel } from "@/components/account/PortfolioPanel";
+import { KeyOf } from "@/components/commands/Keys";
 import { OrderTicket } from "@/components/ticket/OrderTicket";
 import { TradeTape } from "@/components/tape/TradeTape";
 import { useMediaQuery } from "@/components/ui/motion";
@@ -37,6 +38,12 @@ export function ExecutionPanel({ className = "" }: { className?: string }) {
             label="Executions"
             controls="executions"
           />
+        }
+        actions={
+          <span className="flex gap-1" title="Buy or sell from the keyboard">
+            <KeyOf shortcut="buy" />
+            <KeyOf shortcut="sell" />
+          </span>
         }
         // On a phone the page's own tabs choose between the two.
         headerClassName="max-md:hidden"

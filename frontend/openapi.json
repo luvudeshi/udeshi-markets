@@ -57,6 +57,44 @@
         "title": "AccountFillOut",
         "type": "object"
       },
+      "ActivityOut": {
+        "additionalProperties": false,
+        "description": "A volatile spell beside the time just before it, over equally many whole bars.",
+        "properties": {
+          "range_percent_before": {
+            "description": "High minus low of the traded prices, in percent of the low: the mean over the markets that traded.",
+            "title": "Range Percent Before",
+            "type": "number"
+          },
+          "range_percent_during": {
+            "title": "Range Percent During",
+            "type": "number"
+          },
+          "seconds": {
+            "description": "Length of each of the two windows.",
+            "title": "Seconds",
+            "type": "number"
+          },
+          "trades_before": {
+            "description": "Trades in all markets.",
+            "title": "Trades Before",
+            "type": "integer"
+          },
+          "trades_during": {
+            "title": "Trades During",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seconds",
+          "trades_before",
+          "trades_during",
+          "range_percent_before",
+          "range_percent_during"
+        ],
+        "title": "ActivityOut",
+        "type": "object"
+      },
       "AgentDetailOut": {
         "additionalProperties": false,
         "properties": {
@@ -902,16 +940,123 @@
       },
       "EventOut": {
         "additionalProperties": false,
-        "description": "An event a visitor caused.",
+        "description": "An event a visitor caused, and what the market did then. ``reactions`` and ``activity``\nfill up as simulated time passes; the fields of other types are None.",
         "properties": {
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a volatile spell, once it is over."
+          },
+          "average_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a forced order that filled.",
+            "title": "Average Price"
+          },
+          "change_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the value: news and shocks.",
+            "title": "Change Percent"
+          },
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "filled_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a forced order.",
+            "title": "Filled Quantity"
           },
           "id": {
             "description": "1, 2, ... in the order they happened in this run.",
             "title": "Id",
             "type": "integer"
+          },
+          "price_before": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The midprice just before the event (the last trade's price if a side of the book was empty). None for market-wide events.",
+            "title": "Price Before"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a forced order.",
+            "title": "Quantity"
+          },
+          "reactions": {
+            "description": "The price 1, 10, 30, 60 and 120 simulated seconds later, as far as that has come. Not for market-wide events.",
+            "items": {
+              "$ref": "#/components/schemas/ReactionOut"
+            },
+            "title": "Reactions",
+            "type": "array"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length of a volatile spell.",
+            "title": "Seconds"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "buy",
+                  "sell"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a forced order.",
+            "title": "Side"
           },
           "symbol": {
             "anyOf": [
@@ -945,7 +1090,16 @@
           "type",
           "time_seconds",
           "symbol",
-          "description"
+          "description",
+          "change_percent",
+          "side",
+          "quantity",
+          "filled_quantity",
+          "average_price",
+          "seconds",
+          "price_before",
+          "reactions",
+          "activity"
         ],
         "title": "EventOut",
         "type": "object"
@@ -3260,6 +3414,33 @@
           "request"
         ],
         "title": "PresetOut",
+        "type": "object"
+      },
+      "ReactionOut": {
+        "additionalProperties": false,
+        "description": "Where the price was some time after an event.",
+        "properties": {
+          "after_seconds": {
+            "description": "Simulated seconds since the event.",
+            "title": "After Seconds",
+            "type": "number"
+          },
+          "change_percent": {
+            "description": "Change since ``price_before``.",
+            "title": "Change Percent",
+            "type": "number"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "after_seconds",
+          "price",
+          "change_percent"
+        ],
+        "title": "ReactionOut",
         "type": "object"
       },
       "RunOut": {
