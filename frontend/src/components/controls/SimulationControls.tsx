@@ -1,66 +1,68 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
-import { Button, Segmented, Select } from "@/components/ui/controls";
-import type { Lifecycle } from "@/lib/api";
+import { ConnectionStatus } from "@/components/shell/ConnectionStatus";
+import { PHONE } from "@/components/shell/view-store";
+import { useMediaQuery } from "@/components/ui/motion";
+import { Button, Segmented } from "@/components/ui/controls";
 import { useApi } from "@/lib/api-context";
 import { fmtSimTime } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
-import type { SimulationStatus } from "@/lib/stream/messages";
-import { useTerminal } from "@/lib/stream/store";
+import { useTerminal, type TerminalStore } from "@/lib/stream/store";
 import type { SimulationState } from "@/lib/types";
 
+import { ACTION_TITLES, MAIN_ACTION, STEP_EVENTS, type Action, type Run } from "./actions";
 import { useControls } from "./controls-store";
-import { fmtCreatedAt, fmtSpeed } from "./format";
-import { NewSimulationDialog } from "./NewSimulationDialog";
+import { fmtSpeed } from "./format";
+import { SimulationMenu } from "./SimulationMenu";
 
-/** Events processed by one Step while paused. */
-const STEP_EVENTS = 1_000;
 const SPEEDS: readonly number[] = [0.5, 1, 5, 10, 50, 100];
-const TOAST_MS = 6_000;
-
-type Action = Lifecycle | "step";
-
-/** The actions each state allows (the server checks again: 409 invalid_state otherwise). */
-const ACTIONS: Record<SimulationState, readonly Action[]> = {
-  created: ["start"],
-  running: ["pause", "stop"],
-  paused: ["resume", "step", "stop", "reset"],
-  stopped: ["reset"],
-  completed: ["reset"],
-  failed: ["reset"],
-};
-
-const ACTION_LOOK: Record<Action, { label: string; tone: "bid" | "ask" | "primary" | "default" }> =
-  {
-    start: { label: "Start", tone: "bid" },
-    resume: { label: "Resume", tone: "bid" },
-    pause: { label: "Pause", tone: "primary" },
-    step: { label: "Step", tone: "default" },
-    stop: { label: "Stop", tone: "ask" },
-    reset: { label: "Reset", tone: "default" },
-  };
-
-const ACTION_TITLES: Partial<Record<Action, string>> = {
-  step: `Process the next ${STEP_EVENTS.toLocaleString("en-US")} events`,
-  reset: "Rebuild the simulation from its seed, back to time zero",
-  stop: "End the run here (reset to run it again)",
-};
+/** Below this width the speed moves into the menu. */
+const NARROW = "(width < 64rem)";
+const PHONE_BUTTON = "touch:w-11 touch:px-0 md:touch:w-auto md:touch:px-3.5";
 
 const STATE_LOOK: Record<SimulationState, string> = {
-  created: "border-info/40 bg-info-soft text-info",
-  running: "border-bid/40 bg-bid-soft text-bid",
-  paused: "border-accent/40 bg-accent-soft text-accent",
-  stopped: "border-line-strong text-muted",
-  completed: "border-line-strong text-muted",
-  failed: "border-ask/50 bg-ask-soft text-ask",
+  created: "bg-info",
+  running: "bg-bid",
+  paused: "bg-accent",
+  stopped: "bg-rule",
+  completed: "bg-text",
+  failed: "bg-ask",
 };
 
-/** Runs one request at a time; failures go to the toast. */
-function useAction(): [boolean, (work: () => Promise<unknown>) => Promise<void>] {
+const ICONS: Partial<Record<Action, string>> = {
+  start: "M2.5 1v10l8-5z",
+  resume: "M2.5 1v10l8-5z",
+  pause: "M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z",
+  step: "M1.5 1v10l6-5zM8.5 1h2v10h-2z",
+  reset: "M6 1.2a4.8 4.8 0 1 0 4.8 4.8H9.1A3.1 3.1 0 1 1 6 2.9v1.9l3.4-2.7L6 0z",
+};
+
+function Icon({ action }: { action: Action }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+      className="shrink-0 touch:size-4"
+    >
+      <path d={ICONS[action]} fill="currentColor" />
+    </svg>
+  );
+}
+
+/** A status from another simulation can linger until the new stream's snapshot arrives. */
+function currentStatus(state: TerminalStore) {
+  return state.status !== null && state.status.id === state.simulationId ? state.status : null;
+}
+
+/** Runs one request at a time; failures go to a toast. */
+function useAction(): [boolean, Run] {
   const [busy, setBusy] = useState(false);
-  const run = async (work: () => Promise<unknown>) => {
+  const run: Run = async (work) => {
     setBusy(true);
     try {
       await work();
@@ -73,190 +75,80 @@ function useAction(): [boolean, (work: () => Promise<unknown>) => Promise<void>]
   return [busy, run];
 }
 
-function SimulationPicker({
-  simulationId,
-  state,
-}: {
-  simulationId: string | null;
-  /** The selected simulation's state: the list is fetched again when it changes. */
-  state: SimulationState | undefined;
-}) {
-  const api = useApi();
-  const version = useControls((store) => store.listVersion);
-  const [confirming, setConfirming] = useState(false);
-  const [busy, run] = useAction();
-  const {
-    data: simulations,
-    error: listError,
-    refresh,
-  } = usePoll(
-    "simulations",
-    () => api.listSimulations(),
-    null,
-    `${version}:${simulationId ?? ""}:${state ?? ""}`,
-  );
-
-  useEffect(() => {
-    if (!confirming) return;
-    const timer = setTimeout(() => setConfirming(false), 4_000);
-    return () => clearTimeout(timer);
-  }, [confirming]);
-
-  const listed = simulations?.some((simulation) => simulation.id === simulationId) ?? false;
-  const remove = (id: string) =>
-    run(async () => {
-      setConfirming(false);
-      await api.deleteSimulation(id);
-      const remaining = await api.listSimulations();
-      const next = remaining.find((simulation) => simulation.active) ?? remaining.at(-1);
-      useTerminal.getState().setSimulation(next?.id ?? null);
-      useControls.getState().simulationsChanged();
-    });
-
-  return (
-    <div className="flex shrink-0 items-center gap-1">
-      {/* The width sits on a wrapper: the input style's w-full would override it. */}
-      <div className="w-36 xl:w-[272px]">
-        <Select
-          aria-label="Simulation"
-          data-testid="sim-picker"
-          value={simulationId ?? ""}
-          onFocus={refresh}
-          onChange={(event) => useTerminal.getState().setSimulation(event.target.value || null)}
-          className={`h-6 text-[11px] ${listError === null ? "" : "border-ask/70"}`}
-          title={
-            listError === null ? undefined : `Could not refresh the list: ${listError.message}`
-          }
-        >
-          {simulationId === null && <option value="">No simulation</option>}
-          {simulationId !== null && !listed && <option value={simulationId}>{simulationId}</option>}
-          {simulations?.map((simulation) => (
-            <option key={simulation.id} value={simulation.id}>
-              {`${simulation.id} · ${simulation.state} · ${fmtCreatedAt(simulation.created_at)}`}
-            </option>
-          ))}
-        </Select>
-      </div>
-      {simulationId !== null && (
-        <span className="hidden xl:inline-flex">
-          <Button
-            tone={confirming ? "ask" : "ghost"}
-            data-testid="sim-delete"
-            disabled={busy}
-            onClick={() => (confirming ? remove(simulationId) : setConfirming(true))}
-            title="Stop this simulation and remove it from the server"
-          >
-            {confirming ? "Confirm delete" : "Delete"}
-          </Button>
-        </span>
-      )}
-    </div>
-  );
-}
-
-function StateBadge({ state }: { state: SimulationState }) {
-  return (
-    <span
-      data-testid="sim-state"
-      className={`inline-flex h-5 items-center gap-1.5 rounded-[2px] border px-1.5 text-[10px] font-medium tracking-[0.08em] uppercase ${STATE_LOOK[state]}`}
-    >
-      {state === "running" && (
-        <span className="size-1.5 animate-pulse rounded-full bg-bid" aria-hidden="true" />
-      )}
-      {state}
-    </span>
-  );
-}
-
+/** The simulated clock. It follows the stream by itself, and once a second at that: the
+ * controls around it do not render when only the time has moved. */
 function Clock({
-  status,
   duration,
   durationError,
 }: {
-  status: SimulationStatus;
   duration: number | undefined;
   durationError: Error | null;
 }) {
-  const progress = Math.min(1, Math.max(0, status.progress));
+  const time = useTerminal((state) => fmtSimTime(currentStatus(state)?.time_seconds ?? 0));
+  const known = useTerminal((state) => currentStatus(state) !== null);
   return (
-    <div
-      className="flex w-[60px] shrink-0 flex-col justify-center gap-1 xl:w-[148px]"
-      title="Simulated time"
-    >
-      <div className="num flex items-baseline justify-between text-[11px] leading-none">
-        <span data-testid="sim-clock" className="text-text">
-          {fmtSimTime(status.time_seconds)}
-        </span>
-        <span
-          data-testid="sim-duration"
-          className={`hidden xl:inline ${durationError === null ? "text-faint" : "text-ask"}`}
-          title={
-            durationError === null ? undefined : `Duration unavailable: ${durationError.message}`
-          }
-        >
-          / {duration === undefined ? (durationError === null ? "—" : "?") : fmtSimTime(duration)}
-        </span>
-      </div>
-      <div
-        className="h-[2px] w-full bg-line-strong"
-        role="progressbar"
-        aria-label="Progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(progress * 100)}
+    <div className="num flex shrink-0 items-baseline gap-1.5 text-figure" title="Simulated time">
+      <span data-testid="sim-clock" className={known ? "text-text" : "text-faint"}>
+        {time}
+      </span>
+      <span
+        data-testid="sim-duration"
+        className={`hidden text-2xs lg:inline ${durationError === null ? "text-muted" : "text-ask"}`}
+        title={
+          durationError === null ? undefined : `Duration unavailable: ${durationError.message}`
+        }
       >
-        <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
-      </div>
+        /{" "}
+        {duration === undefined
+          ? durationError === null
+            ? "--:--:--"
+            : "?"
+          : fmtSimTime(duration)}
+      </span>
     </div>
   );
 }
 
-function ErrorToast() {
-  const toast = useControls((state) => state.toast);
-  useEffect(() => {
-    if (toast === null) return;
-    const timer = setTimeout(() => useControls.getState().dismiss(toast.id), TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [toast]);
-  if (toast === null) return null;
+/** How far the run is, drawn along the whole of the top bar's lower edge. */
+function ProgressLine() {
+  // In thousandths: finer steps than that move the line by less than two pixels.
+  const thousandths = useTerminal((state) =>
+    Math.round(1_000 * Math.min(1, Math.max(0, currentStatus(state)?.progress ?? 0))),
+  );
   return (
     <div
-      role="alert"
-      data-testid="sim-error"
-      className="fixed top-11 right-3 z-50 w-96 max-w-[calc(100vw-24px)] border border-ask/50 bg-panel px-3 py-2 text-ask"
+      role="progressbar"
+      aria-label="Progress"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(thousandths / 10)}
+      className="absolute inset-x-0 -bottom-px z-10 h-0.5 bg-line-strong"
     >
-      <div className="flex items-start justify-between gap-3">
-        <p className="font-medium">{toast.title}</p>
-        <button
-          type="button"
-          aria-label="Dismiss"
-          onClick={() => useControls.getState().dismiss(toast.id)}
-          className="text-muted hover:text-text"
-        >
-          ✕
-        </button>
-      </div>
-      {toast.lines.length > 0 && (
-        <ul className="num mt-1 space-y-0.5 text-[11px]">
-          {toast.lines.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      )}
+      <div
+        className="h-full origin-left bg-accent transition-transform duration-200 ease-linear"
+        style={{ transform: `scaleX(${thousandths / 1_000})` }}
+      />
     </div>
   );
 }
 
 /**
- * The top bar's simulation controls: which simulation, its state and clock, the lifecycle
- * actions its state allows, its speed, and the new-simulation dialog.
+ * The top bar's simulation controls: the next thing to do, the clock and state, the speed, a
+ * new simulation, and a menu for the rest. Every control has its place before the first status
+ * arrives, so nothing in the bar moves.
  */
 export function SimulationControls() {
   const api = useApi();
   const simulationId = useTerminal((state) => state.simulationId);
-  const stored = useTerminal((state) => state.status);
-  // A status from another simulation can linger until the new stream's snapshot arrives.
-  const status = stored !== null && stored.id === simulationId ? stored : null;
+  // Not the whole status: it changes on every tick with the time.
+  const [state, speed, error] = useTerminal(
+    useShallow((store) => {
+      const status = currentStatus(store);
+      return [status?.state, status?.speed, status?.error ?? null] as const;
+    }),
+  );
+  const narrow = useMediaQuery(NARROW);
+  const phone = useMediaQuery(PHONE);
   const [busy, run] = useAction();
   const { data: details, error: detailsError } = usePoll(
     simulationId === null ? null : `simulation:${simulationId}`,
@@ -267,73 +159,108 @@ export function SimulationControls() {
     null,
   );
 
-  const act = (id: string, action: Action) =>
-    run(() => (action === "step" ? api.step(id, STEP_EVENTS) : api.lifecycle(id, action)));
+  const act = (action: Action) => {
+    if (simulationId === null) return;
+    void run(() =>
+      action === "step" ? api.step(simulationId, STEP_EVENTS) : api.lifecycle(simulationId, action),
+    );
+  };
+  const main = MAIN_ACTION[state ?? "created"];
+
+  const speedControl = (
+    <div
+      data-testid="sim-speed"
+      className="flex items-center gap-2 max-lg:mt-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1 max-lg:[&_[role=radiogroup]>*]:flex-1"
+      title="Simulated seconds per wall-clock second"
+    >
+      <span className="label-caps lg:max-xl:sr-only">Speed</span>
+      <Segmented
+        options={SPEEDS}
+        value={speed ?? 1}
+        // Not disabled while a request runs: that would take the keyboard's focus away.
+        onChange={(value) => {
+          if (simulationId !== null && !busy) void run(() => api.setSpeed(simulationId, value));
+        }}
+        label="Speed"
+        format={fmtSpeed}
+        disabled={state === undefined}
+      />
+    </div>
+  );
 
   return (
-    <div
-      data-testid="sim-controls"
-      className="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] *:shrink-0 xl:gap-2.5"
-    >
-      <SimulationPicker simulationId={simulationId} state={status?.state} />
-      {simulationId !== null && status !== null && (
-        <>
-          <StateBadge state={status.state} />
-          {status.error !== null && (
-            <span
-              data-testid="sim-runner-error"
-              title={status.error}
-              className="max-w-64 truncate rounded-[2px] border border-ask/50 bg-ask-soft px-1.5 leading-5 text-ask"
-            >
-              Runner failed: {status.error}
-            </span>
-          )}
-          <Clock
-            status={status}
-            duration={details?.duration_seconds}
-            durationError={detailsError}
-          />
-          <div className="flex items-center gap-1">
-            {ACTIONS[status.state].map((action) => (
-              <Button
-                key={action}
-                tone={ACTION_LOOK[action].tone}
-                data-testid={`sim-${action}`}
-                disabled={busy}
-                title={ACTION_TITLES[action]}
-                onClick={() => act(simulationId, action)}
-              >
-                {ACTION_LOOK[action].label}
-              </Button>
-            ))}
-          </div>
-          <div
-            data-testid="sim-speed"
-            className="flex items-center gap-1.5"
-            title="Simulated seconds per wall-clock second"
+    <div data-testid="sim-controls" className="contents">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          tone={state === undefined || state === "running" ? "default" : "primary"}
+          data-testid={`sim-${main.action}`}
+          disabled={busy || state === undefined}
+          title={ACTION_TITLES[main.action]}
+          onClick={() => act(main.action)}
+          className={`w-[84px] ${PHONE_BUTTON}`}
+        >
+          <Icon action={main.action} />
+          <span className="max-md:sr-only">{main.label}</span>
+        </Button>
+        {!phone && (
+          <Button
+            data-testid="sim-step"
+            disabled={busy || state !== "paused"}
+            title={state === "paused" ? ACTION_TITLES.step : "Pause to go step by step"}
+            onClick={() => act("step")}
+            className="max-md:hidden"
           >
-            <span className="label-caps hidden xl:inline">Speed</span>
-            <Segmented
-              options={SPEEDS}
-              value={status.speed}
-              onChange={(speed) => run(() => api.setSpeed(simulationId, speed))}
-              label="Speed"
-              format={fmtSpeed}
-              disabled={busy}
-            />
-          </div>
-        </>
-      )}
-      <Button
-        tone="primary"
-        data-testid="new-simulation"
-        onClick={() => useControls.getState().openDialog()}
+            <Icon action="step" />
+            Step
+          </Button>
+        )}
+      </div>
+      <Clock duration={details?.duration_seconds} durationError={detailsError} />
+      <span
+        data-testid="sim-state"
+        className="flex w-[84px] shrink-0 items-center gap-1.5 text-muted max-md:w-auto"
       >
-        <span className="xl:hidden">New</span>
-        <span className="hidden xl:inline">New simulation</span>
-      </Button>
-      <ErrorToast />
-      <NewSimulationDialog />
+        {state !== undefined && (
+          <>
+            <span
+              className={`size-1.5 shrink-0 rounded-full ${STATE_LOOK[state]}`}
+              aria-hidden="true"
+            />
+            <span className="capitalize">{state}</span>
+          </>
+        )}
+      </span>
+      {!narrow && <div className="max-lg:hidden">{speedControl}</div>}
+      <ProgressLine />
+      <div className="ml-auto flex min-w-0 items-center gap-2 max-md:gap-1">
+        {error !== null && (
+          <span
+            data-testid="sim-runner-error"
+            title={error}
+            className="max-w-64 min-w-0 truncate text-ask"
+          >
+            Runner failed: {error}
+          </span>
+        )}
+        <ConnectionStatus />
+        {!phone && (
+          <Button
+            data-testid="new-simulation"
+            onClick={() => useControls.getState().openDialog()}
+            className="max-md:hidden"
+          >
+            New simulation
+          </Button>
+        )}
+        <SimulationMenu
+          simulationId={simulationId}
+          state={state}
+          busy={busy}
+          run={run}
+          act={act}
+          speed={narrow ? speedControl : null}
+        />
+      </div>
     </div>
   );
 }

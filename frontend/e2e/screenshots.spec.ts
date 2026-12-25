@@ -1,8 +1,11 @@
 /**
- * Regenerates the documentation's screenshots (docs/images/). Skipped unless SCREENSHOTS=1:
+ * Regenerates the documentation's screenshots (docs/images/), and the site's link preview and
+ * touch icon (src/app/). Skipped unless SCREENSHOTS=1:
  *   SCREENSHOTS=1 npx playwright test e2e/screenshots.spec.ts
  */
-import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import type { ExperimentDetailOut, ExperimentOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
@@ -10,9 +13,10 @@ import { SMALL_MARKET, createSimulation, getJson, lifecycle } from "./api";
 
 test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to regenerate the screenshots");
 
-test("terminal", async ({ page, request }) => {
-  // Run live (not stepped), so the analytics are sampled every simulated second and the
-  // volatility and Sharpe columns have values.
+/** A market of 26 agents with frequent news, run live to about 15 simulated minutes (not
+ * stepped, so the analytics are sampled every simulated second and the volatility and Sharpe
+ * columns have values), then paused. */
+async function liveMarket(page: Page, request: APIRequestContext) {
   const simulation = await createSimulation(request, {
     ...SMALL_MARKET,
     speed: 60,
@@ -28,10 +32,43 @@ test("terminal", async ({ page, request }) => {
   await lifecycle(request, simulation.id, "start");
   await page.goto("/");
   await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
-  await page.waitForTimeout(15_000); // About 15 simulated minutes.
+  await page.waitForTimeout(15_000);
   await lifecycle(request, simulation.id, "pause");
   await page.waitForTimeout(6_000); // Let the polled panels catch up with the pause.
+}
+
+test("terminal", async ({ page, request }) => {
+  await liveMarket(page, request);
   await page.screenshot({ path: "../docs/images/terminal.png" });
+});
+
+test.describe("link preview", () => {
+  // Rendered at 1280 x 672, saved at the 1200 x 630 the preview tags ask for.
+  test.use({ viewport: { width: 1280, height: 672 }, deviceScaleFactor: 0.9375 });
+
+  test("preview image", async ({ page, request }) => {
+    await liveMarket(page, request);
+    await page.getByRole("radio", { name: "15s", exact: true }).click();
+    await page.waitForTimeout(1_000);
+    await page.screenshot({ path: "src/app/opengraph-image.png" });
+  });
+});
+
+test("touch icon", async ({ page }) => {
+  await page.setViewportSize({ width: 180, height: 180 });
+  // iOS rounds the corners itself.
+  const icon = readFileSync("src/app/icon.svg", "utf8").replace(' rx="5"', "");
+  await page.setContent(`<style>body{margin:0}svg{display:block}</style>${icon}`);
+  await page.screenshot({ path: "src/app/apple-icon.png" });
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("terminal on a phone", async ({ page, request }) => {
+    await liveMarket(page, request);
+    await page.screenshot({ path: "../docs/images/terminal-phone.png" });
+  });
 });
 
 test("experiments", async ({ page, request }) => {

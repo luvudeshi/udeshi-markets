@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { API_URL } from "../playwright.config";
 import { fmtSimTime } from "../src/lib/format";
 import type { SimulationOut } from "../src/lib/types";
-import { getJson } from "./api";
+import { getJson, openMenu } from "./api";
 
 function simulation(request: Parameters<typeof getJson>[0], id: string) {
   return getJson<SimulationOut>(request, `/api/simulations/${id}`);
@@ -82,6 +82,7 @@ test("a simulation configured in the dialog runs through its whole lifecycle", a
   await expect.poll(async () => (await simulation(request, id)).speed).toBe(10);
   await expect(tenTimes).toHaveAttribute("aria-checked", "true");
 
+  await openMenu(page);
   await page.getByTestId("sim-stop").click();
   await expect(page.getByTestId("sim-state")).toHaveText("stopped");
   expect((await simulation(request, id)).state).toBe("stopped");
@@ -150,6 +151,7 @@ test("with no simulation, the terminal offers a quick start", async ({ page, req
   });
 
   // Deleting it (a second click confirms) leaves the server empty again.
+  await openMenu(page);
   await page.getByTestId("sim-delete").click();
   await expect(page.getByTestId("sim-delete")).toHaveText("Confirm delete");
   await page.getByTestId("sim-delete").click();

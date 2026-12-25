@@ -4,27 +4,31 @@ import type { ConnectionState } from "@/lib/stream/connection";
 import { useTerminal } from "@/lib/stream/store";
 
 const LOOK: Record<ConnectionState, { label: string; dot: string }> = {
-  idle: { label: "Offline", dot: "bg-faint" },
+  idle: { label: "Offline", dot: "bg-rule" },
   connecting: { label: "Connecting", dot: "bg-accent animate-pulse" },
   live: { label: "Live", dot: "bg-bid" },
   reconnecting: { label: "Reconnecting", dot: "bg-accent animate-pulse" },
   closed: { label: "Closed", dot: "bg-ask" },
 };
 
-/** The stream's state: live, (re)connecting, or closed with the server's reason. */
+/** The stream's state. Live is what the moving clock already says, so only the exceptions are
+ * drawn: (re)connecting, or closed with the server's reason. */
 export function ConnectionStatus() {
   const connection = useTerminal((state) => state.connection);
   const detail = useTerminal((state) => state.connectionDetail);
   const look = LOOK[connection];
   return (
     <div
-      className="flex items-center gap-1.5 pl-1"
+      className={
+        connection === "live" ? "sr-only" : "flex shrink-0 items-center gap-1.5 text-muted"
+      }
       data-testid="connection"
       data-state={connection}
       title={detail ?? undefined}
+      role="status"
     >
       <span className={`size-1.5 rounded-full ${look.dot}`} aria-hidden="true" />
-      <span className="label-caps">{look.label}</span>
+      <span className="max-sm:sr-only">{look.label}</span>
     </div>
   );
 }

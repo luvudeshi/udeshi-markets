@@ -41,7 +41,7 @@ export function DepthChart({ book, decimals }: { book: OrderBookOut; decimals: n
     return (
       <div
         data-testid="depth-chart"
-        className="flex h-[104px] shrink-0 items-center justify-center border-t border-line text-[11px] text-faint"
+        className="flex h-[104px] shrink-0 grow max-md:hidden items-center justify-center border-t border-line text-data text-faint"
       >
         No depth
       </div>
@@ -60,7 +60,7 @@ export function DepthChart({ book, decimals }: { book: OrderBookOut; decimals: n
   return (
     <div
       data-testid="depth-chart"
-      className="relative h-[104px] shrink-0 border-t border-line"
+      className="relative h-[104px] shrink-0 grow max-md:hidden border-t border-line"
       role="img"
       aria-label={`Market depth: up to ${fmtInt(deepest)} shares`}
     >
@@ -90,7 +90,7 @@ export function DepthChart({ book, decimals }: { book: OrderBookOut; decimals: n
             x2={x(mid)}
             y1={0}
             y2={HEIGHT}
-            stroke="var(--color-faint)"
+            stroke="var(--color-rule)"
             strokeDasharray="3 3"
             strokeWidth={1}
             vectorEffect="non-scaling-stroke"

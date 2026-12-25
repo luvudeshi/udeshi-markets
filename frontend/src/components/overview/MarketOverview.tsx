@@ -1,8 +1,11 @@
 "use client";
 
-import { useMemo, type KeyboardEvent } from "react";
+import { useMemo } from "react";
 
-import { Empty, Panel } from "@/components/ui/Panel";
+import { Panel } from "@/components/ui/Panel";
+import { SkeletonRows } from "@/components/ui/Skeleton";
+import { useRoving } from "@/components/ui/roving";
+import { useFlash } from "@/components/ui/useFlash";
 import { ApiError } from "@/lib/api";
 import { useApi } from "@/lib/api-context";
 import {
@@ -24,7 +27,7 @@ const ANALYTICS_MS = 5_000;
 const SUMMARY_MS = 1_500;
 
 const TH =
-  "sticky top-0 z-10 h-6 bg-panel px-1.5 label-caps shadow-[inset_0_-1px_0_var(--color-line)]";
+  "sticky top-0 z-10 h-6 bg-panel px-1 label-caps shadow-[inset_0_-1px_0_var(--color-line)]";
 
 /**
  * The watchlist: every instrument's last price, change, volume and realized volatility, as
@@ -75,20 +78,15 @@ export function MarketOverview({ className = "" }: { className?: string }) {
   ).length;
   const summary = simulation.data?.summary;
 
-  const onKey = (event: KeyboardEvent, symbol: string) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      selectSymbol(symbol);
-    }
-  };
+  const roving = useRoving({ keys: symbols, current: selected, orientation: "vertical" });
 
   return (
     <Panel title="Markets" className={className} testId="markets" bodyClassName="flex flex-col">
       <div className="min-h-0 flex-1 overflow-auto">
         {symbols.length === 0 ? (
-          <Empty>No market data yet</Empty>
+          <SkeletonRows rows={6} columns={["18%", "18%", "18%", "14%"]} height="h-(--row-tap)" />
         ) : (
-          <table className="w-full border-collapse text-[11px]" aria-label="Markets">
+          <table className="w-full border-collapse text-data" aria-label="Markets">
             <thead>
               <tr>
                 <th scope="col" className={`${TH} pl-2.5 text-left`}>
@@ -116,55 +114,19 @@ export function MarketOverview({ className = "" }: { className?: string }) {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody {...roving.group}>
               {symbols.map((symbol) => {
                 const market = markets[symbol]?.market;
                 if (market === undefined) return null;
-                const isSelected = symbol === selected;
-                const sigma = volatility.get(symbol);
                 return (
-                  <tr
+                  <MarketRow
                     key={symbol}
-                    data-testid="market-row"
-                    data-symbol={symbol}
-                    aria-selected={isSelected}
-                    tabIndex={0}
-                    onClick={() => selectSymbol(symbol)}
-                    onKeyDown={(event) => onKey(event, symbol)}
-                    className={`h-[22px] cursor-pointer border-b border-line/60 transition-colors ${
-                      isSelected
-                        ? "bg-raised shadow-[inset_2px_0_0_var(--color-accent)]"
-                        : "hover:bg-hover"
-                    }`}
-                  >
-                    <td
-                      className={`pl-2.5 pr-1.5 font-medium tracking-wide ${
-                        isSelected ? "text-text" : "text-text/85"
-                      }`}
-                    >
-                      {symbol}
-                    </td>
-                    <td className="num px-1.5 text-right text-text" data-testid="market-last">
-                      {fmtNumber(market.last_price, decimalsOf(market.tick_size))}
-                    </td>
-                    <td
-                      className={`num px-1.5 text-right ${signClass(market.change_percent)}`}
-                      data-testid="market-change"
-                    >
-                      {fmtPercent(market.change_percent)}
-                    </td>
-                    <td className="num px-1.5 text-right text-muted" data-testid="market-volume">
-                      {fmtCompact(market.volume)}
-                    </td>
-                    <td
-                      className="num pr-2.5 pl-1.5 text-right text-muted"
-                      data-testid="market-volatility"
-                    >
-                      {sigma === undefined || sigma === null
-                        ? DASH
-                        : `${fmtNumber(sigma * 100, 2)}%`}
-                    </td>
-                  </tr>
+                    market={market}
+                    selected={symbol === selected}
+                    sigma={volatility.get(symbol)}
+                    onSelect={() => selectSymbol(symbol)}
+                    focus={roving.item(symbol)}
+                  />
                 );
               })}
             </tbody>
@@ -175,7 +137,7 @@ export function MarketOverview({ className = "" }: { className?: string }) {
         )}
       </div>
       <footer
-        className="grid shrink-0 grid-cols-3 border-t border-line text-[11px]"
+        className="grid shrink-0 grid-cols-3 border-t border-line text-data"
         aria-label="Market totals"
       >
         <Stat label="Agents" value={fmtInt(activeAgents)} testId="stat-agents" />
@@ -183,16 +145,13 @@ export function MarketOverview({ className = "" }: { className?: string }) {
         <Stat label="Volume" value={fmtCompact(summary?.volume)} testId="stat-volume" />
       </footer>
       {analyticsFailure !== null && (
-        <p
-          className="shrink-0 border-t border-line px-2.5 py-1 text-[10.5px] text-ask"
-          role="status"
-        >
+        <p className="shrink-0 border-t border-line px-2.5 py-1 text-2xs text-ask" role="status">
           Analytics unavailable: {analyticsFailure}
         </p>
       )}
       {simulation.error !== null && (
         <p
-          className="shrink-0 border-t border-line px-2.5 py-1 text-[10.5px] text-ask"
+          className="shrink-0 border-t border-line px-2.5 py-1 text-2xs text-ask"
           role="status"
           data-testid="totals-error"
         >
@@ -200,6 +159,58 @@ export function MarketOverview({ className = "" }: { className?: string }) {
         </p>
       )}
     </Panel>
+  );
+}
+
+/** One instrument. Its price flashes the way it moved. */
+function MarketRow({
+  market,
+  selected,
+  sigma,
+  onSelect,
+  focus,
+}: {
+  market: MarketOut;
+  selected: boolean;
+  sigma: number | null | undefined;
+  onSelect: () => void;
+  focus: ReturnType<ReturnType<typeof useRoving<string>>["item"]>;
+}) {
+  const last = useFlash<HTMLTableCellElement>(market.last_price);
+  return (
+    <tr
+      data-testid="market-row"
+      data-symbol={market.symbol}
+      aria-selected={selected}
+      {...focus}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
+      className={`h-(--row-tap) cursor-pointer border-b border-line/60 transition-colors ${
+        selected ? "bg-raised shadow-[inset_2px_0_0_var(--color-accent)]" : "hover:bg-hover"
+      }`}
+    >
+      <td className="pr-1.5 pl-2.5 font-medium text-text">{market.symbol}</td>
+      <td ref={last} className="num px-1 text-right text-text" data-testid="market-last">
+        {fmtNumber(market.last_price, decimalsOf(market.tick_size))}
+      </td>
+      <td
+        className={`num px-1 text-right ${signClass(market.change_percent)}`}
+        data-testid="market-change"
+      >
+        {fmtPercent(market.change_percent)}
+      </td>
+      <td className="num px-1 text-right text-muted" data-testid="market-volume">
+        {fmtCompact(market.volume)}
+      </td>
+      <td className="num pr-2.5 pl-1 text-right text-muted" data-testid="market-volatility">
+        {sigma === undefined || sigma === null ? DASH : `${fmtNumber(sigma * 100, 2)}%`}
+      </td>
+    </tr>
   );
 }
 
@@ -225,10 +236,10 @@ function Quote({ market }: { market: MarketOut }) {
       aria-label={`${market.symbol} quote`}
       data-testid="market-quote"
     >
-      <h3 className="label-caps px-2.5 pt-2 pb-1">
-        {market.symbol} <span className="text-faint">· quote and session</span>
+      <h3 className="px-2.5 pt-2 pb-1 font-medium">
+        {market.symbol} <span className="font-normal text-muted">quote and session</span>
       </h3>
-      <dl className="px-2.5 pb-2 text-[11px]">
+      <dl className="px-2.5 pb-2 text-data">
         {fields.map(([label, value, testId, className]) => (
           <div
             key={label}
@@ -254,7 +265,7 @@ function Stat({ label, value, testId }: { label: string; value: string; testId: 
   return (
     <div className="flex flex-col gap-0.5 px-2.5 py-1.5 not-first:border-l not-first:border-line">
       <span className="label-caps">{label}</span>
-      <span className="num text-[12px] text-text" data-testid={testId}>
+      <span className="num text-figure text-text" data-testid={testId}>
         {value}
       </span>
     </div>

@@ -26,9 +26,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="min-w-0 border-b border-line px-4 pt-3 pb-4 last:border-b-0">
       {/* Floated so it lays out as an ordinary heading, not inside the fieldset's border. */}
-      <legend className="label-caps float-left mb-2.5 w-full font-semibold text-text">
-        {title}
-      </legend>
+      <legend className="label-caps float-left mb-2.5 w-full font-medium text-text">{title}</legend>
       <div className="clear-both">{children}</div>
     </fieldset>
   );
@@ -124,20 +122,20 @@ export function NewSimulationDialog() {
       }}
       aria-labelledby="new-simulation-title"
       data-testid="new-simulation-dialog"
-      className="m-auto max-h-[calc(100dvh-32px)] w-[min(820px,calc(100vw-24px))] overflow-hidden border border-line-strong bg-panel p-0 text-xs text-text backdrop:bg-black/65"
+      className="m-auto max-h-[calc(100dvh-32px)] w-[min(820px,calc(100vw-24px))] overflow-hidden border border-line-strong bg-panel p-0 text-data text-text backdrop:bg-black/65"
     >
       <form noValidate onSubmit={submit} className="flex max-h-[calc(100dvh-34px)] flex-col">
-        <header className="flex h-9 shrink-0 items-center justify-between border-b border-line px-4">
-          <h2 id="new-simulation-title" className="text-[12px] font-semibold tracking-wide">
+        <header className="flex h-9 shrink-0 items-center touch:h-12 touch:pr-1 justify-between border-b border-line px-4">
+          <h2 id="new-simulation-title" className="text-figure font-medium tracking-wide">
             New simulation
           </h2>
           <div className="flex items-center gap-2">
-            <span className="label-caps text-faint">Esc to close</span>
+            <span className="text-2xs text-faint touch:hidden">Esc to close</span>
             <Button
               tone="ghost"
               aria-label="Close"
               onClick={() => useControls.getState().closeDialog()}
-              className="w-6 px-0"
+              className="w-6 px-0 touch:w-11 touch:px-0"
             >
               ✕
             </Button>
@@ -175,7 +173,7 @@ export function NewSimulationDialog() {
                   <NumberField key={spec.key} spec={spec} value={values[spec.key]} onChange={set} />
                 ))}
               </div>
-              <label className="mt-3 flex items-center gap-2">
+              <label className="mt-3 flex items-center gap-2 touch:min-h-11">
                 <input
                   type="checkbox"
                   name="pair"
@@ -183,7 +181,7 @@ export function NewSimulationDialog() {
                   onChange={(event) =>
                     setValues((previous) => ({ ...previous, pair: event.target.checked }))
                   }
-                  className="size-3.5 accent-accent"
+                  className="size-3.5 shrink-0 accent-accent touch:size-5"
                 />
                 <span>
                   {DEFAULT_PAIR.leader}/{DEFAULT_PAIR.follower} pair
@@ -210,7 +208,7 @@ export function NewSimulationDialog() {
           >
             <p className="font-medium">{error.title}</p>
             {error.lines.length > 0 && (
-              <ul className="num mt-1 list-none space-y-0.5 text-[11px]">
+              <ul className="num mt-1 list-none space-y-0.5 text-data">
                 {error.lines.map((line) => (
                   <li key={line}>{line}</li>
                 ))}
@@ -219,8 +217,8 @@ export function NewSimulationDialog() {
           </div>
         )}
 
-        <footer className="flex h-11 shrink-0 items-center justify-between gap-3 border-t border-line px-4">
-          <label className="flex items-center gap-2">
+        <footer className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-3 border-t border-line px-4 touch:py-2">
+          <label className="flex items-center gap-2 touch:min-h-11">
             <input
               type="checkbox"
               name="startNow"
@@ -228,7 +226,7 @@ export function NewSimulationDialog() {
               onChange={(event) =>
                 setValues((previous) => ({ ...previous, startNow: event.target.checked }))
               }
-              className="size-3.5 accent-accent"
+              className="size-3.5 shrink-0 accent-accent touch:size-5"
             />
             <span>Start immediately</span>
           </label>

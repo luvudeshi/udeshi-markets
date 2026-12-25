@@ -103,8 +103,8 @@ function TicketForm({
   return (
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-2 p-2.5" noValidate>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[12px] font-medium text-text">{symbol}</span>
-        <span className="num text-[11px]">
+        <span className="text-figure font-medium text-text">{symbol}</span>
+        <span className="num text-data">
           <span className="text-bid">{fmtNumber(book.best_bid, decimals)}</span>
           <span className="text-faint"> / </span>
           <span className="text-ask">{fmtNumber(book.best_ask, decimals)}</span>
@@ -168,7 +168,7 @@ function TicketForm({
       <Button
         type="submit"
         tone={side === "buy" ? "bid" : "ask"}
-        className="h-7 text-[12px]"
+        className="h-7 text-figure"
         disabled={!ready}
         data-testid="ticket-submit"
       >

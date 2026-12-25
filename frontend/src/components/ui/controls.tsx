@@ -7,11 +7,14 @@ import type {
   SelectHTMLAttributes,
 } from "react";
 
+import { useRoving } from "./roving";
+
 type Tone = "default" | "primary" | "bid" | "ask" | "ghost";
 
+/** "primary" is solid, and meant for the one action a view is about. */
 const TONES: Record<Tone, string> = {
   default: "border-line-strong bg-raised text-text hover:bg-hover",
-  primary: "border-accent/60 bg-accent-soft text-accent hover:bg-accent/25",
+  primary: "border-accent bg-accent text-bg hover:border-accent/85 hover:bg-accent/85",
   bid: "border-bid/60 bg-bid-soft text-bid hover:bg-bid/25",
   ask: "border-ask/60 bg-ask-soft text-ask hover:bg-ask/25",
   ghost: "border-transparent bg-transparent text-muted hover:bg-hover hover:text-text",
@@ -26,7 +29,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex h-6 items-center justify-center gap-1 rounded-[2px] border px-2 text-[11px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${TONES[tone]} ${className}`}
+      className={`inline-flex h-6 items-center justify-center gap-1 rounded-[2px] border px-2 text-data font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 touch:h-11 touch:px-3.5 touch:text-figure ${TONES[tone]} ${className}`}
       {...props}
     />
   );
@@ -48,11 +51,13 @@ export function Segmented<T extends string | number>({
   format?: (value: T) => ReactNode;
   disabled?: boolean;
 }) {
+  const roving = useRoving({ keys: options, current: value });
   return (
     <div
       role="radiogroup"
       aria-label={label}
       className="inline-flex rounded-[2px] border border-line-strong"
+      {...roving.group}
     >
       {options.map((option) => {
         const selected = option === value;
@@ -64,7 +69,8 @@ export function Segmented<T extends string | number>({
             aria-checked={selected}
             disabled={disabled}
             onClick={() => onChange(option)}
-            className={`num h-5 px-1.5 text-[10.5px] transition-colors not-first:border-l not-first:border-line-strong disabled:opacity-40 ${
+            {...roving.item(option)}
+            className={`num h-5.5 px-1.5 text-2xs transition-colors not-first:border-l not-first:border-line-strong disabled:opacity-40 touch:h-11 touch:min-w-11 touch:px-2.5 touch:text-data ${
               selected ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover hover:text-text"
             }`}
           >
@@ -96,7 +102,7 @@ export function Field({
 }
 
 const INPUT =
-  "num h-7 w-full min-w-0 rounded-[2px] border border-line-strong bg-bg px-2 text-[11.5px] text-text placeholder:text-faint focus:border-accent/70 focus:outline-none disabled:opacity-50";
+  "num h-7 w-full min-w-0 rounded-[2px] border border-control bg-bg px-2 text-data text-text placeholder:text-faint focus:border-accent/70 focus:outline-none disabled:opacity-50 touch:h-11 touch:text-base";
 
 export function TextInput({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={`${INPUT} ${className}`} {...props} />;
@@ -112,23 +118,36 @@ export function Tabs<T extends string>({
   value,
   onChange,
   label,
+  controls,
+  className = "gap-3.5",
 }: {
   tabs: readonly { id: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
   label: string;
+  /** The id of the element whose content the tabs switch. */
+  controls?: string;
+  className?: string;
 }) {
+  const roving = useRoving({ keys: tabs.map((tab) => tab.id), current: value, onMove: onChange });
   return (
-    <div role="tablist" aria-label={label} className="flex h-full items-stretch gap-3">
+    <div
+      role="tablist"
+      aria-label={label}
+      className={`flex h-full items-stretch touch:self-stretch ${className}`}
+      {...roving.group}
+    >
       {tabs.map((tab) => (
         <button
           key={tab.id}
           type="button"
           role="tab"
           aria-selected={tab.id === value}
+          aria-controls={controls}
           onClick={() => onChange(tab.id)}
-          className={`label-caps -mb-px border-b transition-colors ${
-            tab.id === value ? "border-accent text-text" : "border-transparent hover:text-text"
+          {...roving.item(tab.id)}
+          className={`panel-title -mb-px border-b-2 transition-colors touch:px-1 ${
+            tab.id === value ? "border-accent" : "border-transparent text-muted hover:text-text"
           }`}
         >
           {tab.label}

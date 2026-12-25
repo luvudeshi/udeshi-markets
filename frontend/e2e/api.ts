@@ -1,5 +1,5 @@
 /** Direct calls to the backend, to set up the state a test needs quickly and exactly. */
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import type { SimulationCreate, SimulationOut } from "../src/lib/types";
 import { API_URL } from "../playwright.config";
@@ -67,4 +67,10 @@ export async function steppedMarket(
 
 export async function getJson<T>(request: APIRequestContext, path: string): Promise<T> {
   return ok(await request.get(`${API_URL}${path}`));
+}
+
+/** Opens the top bar's simulation menu: the picker, stop, reset (while paused) and delete. */
+export async function openMenu(page: Page): Promise<void> {
+  await page.getByTestId("sim-menu").click();
+  await page.getByTestId("sim-picker").waitFor();
 }
