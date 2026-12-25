@@ -371,9 +371,9 @@ The profile was flat, so the gain is a sum of many causes. The largest:
   frozen dataclasses.
 * **Streamed messages** are plain dicts. They used to be validated into a model and dumped again.
 
-Nothing else changed. Over 216 runs (4.8 million events and 531,223 trades: 11 markets that between them have every
-strategy, order latency, news, shocks, uneven tick sizes, invalid orders, self-trades and manual
-orders), these are identical to those of the commit before:
+Results did not change. Over 216 runs (4.8 million events and 531,223 trades: 11 markets that
+between them have every strategy, order latency, news, shocks, uneven tick sizes, invalid orders,
+self-trades and manual orders), these are identical to those of the commit before:
 * the digests, bars, tapes and every portfolio;
 * every agent's state and every analytics figure;
 * every streamed message, byte for byte.
