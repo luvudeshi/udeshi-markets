@@ -159,8 +159,9 @@ class AnalyticsOut(_Model):
 
 
 class MarketSeriesOut(_Model):
-    """One value per time of the series (``null``: undefined there, such as anything that needs
-    both sides of a one-sided book)."""
+    """One value per time of the series (``null``: undefined there, as a midprice is while one
+    side of the book is empty). Prices are those of the moment; spread, depth, imbalance and
+    volatility are over the 60 samples up to it."""
 
     symbol: str
     mid: list[float | None]
@@ -169,13 +170,13 @@ class MarketSeriesOut(_Model):
         description="How far the midprice is above the fundamental value."
     )
     spread_bps: list[float | None]
-    bid_depth: list[int] = Field(description="Shares in the best five levels.")
-    ask_depth: list[int]
+    bid_depth: list[float] = Field(description="Shares in the best five levels, on average.")
+    ask_depth: list[float]
     imbalance: list[float | None] = Field(
         description="(bid - ask) / (bid + ask) of that depth: 1 is all buyers, -1 all sellers."
     )
     volatility_per_hour: list[float | None] = Field(
-        description="Realized volatility of the midprice over the last 60 samples."
+        description="Realized volatility of the midprice, as in the analytics."
     )
 
 

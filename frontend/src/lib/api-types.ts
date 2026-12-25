@@ -1559,15 +1559,16 @@ export interface components {
         };
         /**
          * MarketSeriesOut
-         * @description One value per time of the series (``null``: undefined there, such as anything that needs
-         *     both sides of a one-sided book).
+         * @description One value per time of the series (``null``: undefined there, as a midprice is while one
+         *     side of the book is empty). Prices are those of the moment; spread, depth, imbalance and
+         *     volatility are over the 60 samples up to it.
          */
         MarketSeriesOut: {
             /** Ask Depth */
             ask_depth: number[];
             /**
              * Bid Depth
-             * @description Shares in the best five levels.
+             * @description Shares in the best five levels, on average.
              */
             bid_depth: number[];
             /**
@@ -1593,7 +1594,7 @@ export interface components {
             symbol: string;
             /**
              * Volatility Per Hour
-             * @description Realized volatility of the midprice over the last 60 samples.
+             * @description Realized volatility of the midprice, as in the analytics.
              */
             volatility_per_hour: (number | null)[];
         };

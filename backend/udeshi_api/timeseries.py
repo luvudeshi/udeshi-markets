@@ -28,8 +28,8 @@ def timeseries_out(
                 fundamental=_rounded(curve.fundamental, fmt.places + 2),
                 premium_percent=_rounded(curve.premium_percent, 4),
                 spread_bps=_rounded(curve.spread_bps, 3),
-                bid_depth=curve.bid_depth,
-                ask_depth=curve.ask_depth,
+                bid_depth=[round(depth, 1) for depth in curve.bid_depth],
+                ask_depth=[round(depth, 1) for depth in curve.ask_depth],
                 imbalance=_rounded(curve.imbalance, 4),
                 volatility_per_hour=_rounded(curve.volatility_per_hour, 6),
             )

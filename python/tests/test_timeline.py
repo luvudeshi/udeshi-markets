@@ -9,7 +9,7 @@ import pytest
 from udeshi_markets.agents import market_simulation
 from udeshi_markets.analytics import MarketObserver, Timeline, run_observed, strategy_of
 from udeshi_markets.analytics.observer import InstrumentSample
-from udeshi_markets.analytics.stats import log_returns, sample_stdev
+from udeshi_markets.analytics.stats import log_returns, mean, sample_stdev
 from udeshi_markets.simulation import MINUTE, SECOND, Simulation, SimulationConfig
 
 
@@ -34,22 +34,30 @@ def test_every_point_is_a_recorded_sample() -> None:
         mids = [series.mids[k] for k in index]
         assert curve.mid == [None if mid is None else mid * tick for mid in mids]
         assert curve.fundamental == [series.fundamentals[k] for k in index]
-        assert curve.bid_depth == [series.bid_depth[k] for k in index]
-        assert curve.ask_depth == [series.ask_depth[k] for k in index]
-        for k, spread, premium, imbalance in zip(
-            index, curve.spread_bps, curve.premium_percent, curve.imbalance, strict=True
-        ):
-            mid, wide, value = series.mids[k], series.spreads[k], series.fundamentals[k]
-            assert (spread is None) == (premium is None) == (mid is None)
-            if mid is not None and wide is not None and value is not None:
-                assert spread == pytest.approx(wide / mid * 10_000)
+        for k, premium in zip(index, curve.premium_percent, strict=True):
+            mid, value = series.mids[k], series.fundamentals[k]
+            assert (premium is None) == (mid is None)
+            if mid is not None and value is not None:
                 assert premium == pytest.approx((mid * tick - value) / value * 100)
-            depth = series.bid_depth[k] + series.ask_depth[k]
-            assert imbalance == (
-                pytest.approx((series.bid_depth[k] - series.ask_depth[k]) / depth)
-                if depth
-                else None
-            )
+
+
+def test_the_book_is_averaged_over_the_last_minute() -> None:
+    simulation, observer, timeline = observed(4, capacity=128)
+    run_observed(simulation, observer)
+    view = timeline.view()
+    for i, curve in enumerate(view.markets):
+        series = observer.series[i]
+        for point, time in enumerate(view.times):
+            k = observer.times.index(time)
+            window = range(max(0, k - 59), k + 1)
+            quoted = [(series.mids[n], series.spreads[n]) for n in window]
+            spreads = [wide / mid * 10_000 for mid, wide in quoted if mid and wide is not None]
+            depths = [(series.bid_depth[n], series.ask_depth[n]) for n in window]
+            assert curve.spread_bps[point] == (pytest.approx(mean(spreads)) if spreads else None)
+            assert curve.bid_depth[point] == pytest.approx(mean([float(b) for b, _ in depths]))
+            assert curve.ask_depth[point] == pytest.approx(mean([float(a) for _, a in depths]))
+            balance = [(b - a) / (b + a) for b, a in depths if b + a]
+            assert curve.imbalance[point] == (pytest.approx(mean(balance)) if balance else None)
 
 
 def test_volatility_is_the_metrics_definition_over_the_last_minute() -> None:

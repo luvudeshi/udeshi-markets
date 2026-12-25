@@ -150,7 +150,7 @@ keeps visitors of a shared server out of each other's markets; it is not user au
 | `GET /api/markets` | Summary per market: last, change, change %, OHLC, volume, VWAP, best bid/ask, mid, spread, and `fundamental_value` (see below). |
 | `GET /api/markets/{symbol}` | Summary plus depth totals, resting order count, notional. |
 | `GET /api/markets/{symbol}/orderbook?depth=10` | Aggregated levels per side, best first: price, quantity, order count, and `cumulative_quantity` (this level and every better one: the depth curve). |
-| `GET /api/markets/{symbol}/trades?limit=50` | The tape, oldest first, with each trade's `buyer` and `seller` (see below). No order ids. |
+| `GET /api/markets/{symbol}/trades?limit=50` | The tape, oldest first, with each trade's `buyer` and `seller` (see below). No order ids. `participant_id=` limits it to the trades that participant was a side of. |
 | `GET /api/markets/{symbol}/history?interval_seconds=&limit=500` | Closed OHLCV bars, oldest first: the `limit` most recent. The interval must be a whole multiple of the simulation's bar interval. `after_seconds=` returns only the bars from the one that starts at (or contains) that time on, ending with the bar still forming, so a client can bring what it holds up to date. `current=true` adds the forming bar to any request, and `current=false` leaves it out. |
 | `GET /api/markets/{symbol}/orders` | Your (the API user's) resting orders. |
 | `POST /api/markets/{symbol}/orders` | Submit an order as the API user: `side`, `type` (`limit` or `market`), `price` (limit only), `quantity`, `time_in_force` (`gtc` or `ioc`), `self_trade_prevention`. It is processed immediately at the current simulated time, and the response includes its status and fills (201). |
@@ -230,24 +230,24 @@ analytics (409 `no_analytics` without a market). It is made to be drawn: columns
 of every list belongs to `times[i]`, in simulated seconds, and `null` is undefined there.
 
 * `markets`: per symbol `mid`, `fundamental`, `premium_percent` (how far the midprice is above the
-  fundamental value), `spread_bps`, `bid_depth` and `ask_depth` (shares in the best five
-  levels), `imbalance` and `volatility_per_hour` (over the 60 samples up to that time, not the
-  whole run). `?symbol=` limits it to one.
+  fundamental value), and, over the 60 samples up to that time, `spread_bps`, `bid_depth` and
+  `ask_depth` (shares in the best five levels), `imbalance` (means) and `volatility_per_hour`.
+  `?symbol=` limits it to one.
 * `strategies`: per strategy its number of `agents`, `average_pnl` and `total_pnl`, at the marks.
   The totals add up to zero.
 * `interval_seconds` between the points, `kept_seconds` and `run`.
 
 **However long the run, there are at most 512 points and the newest sample.** Every sample is
 kept at first, one a simulated second. When 512 are held, every other one is dropped and
-`interval_seconds` doubles. No point is an average: each is one sample as it was measured.
+`interval_seconds` doubles. The points that stay never change.
 
 To follow a run, pass the last answer's `kept_seconds` as `after_seconds`: the answer has the
 later points only, to replace whatever is held after that time. If its `interval_seconds` or
 `run` differs, ask again for all of them.
 
-For one of five symbols, a full series is about 43 kB (15 kB compressed) and takes 2.2 ms to
-build on an Apple M4; following it takes under 1 kB and 0.04 ms a time. Keeping it adds about 1 to 3% to the
-time of an observed simulation of 46 agents.
+For one of five symbols, a full series is about 44 kB (16 kB compressed) and takes about 2 ms to
+build on an Apple M4; following it takes under 1 kB and 0.04 ms a time. Keeping it costs 7 to 11
+microseconds a simulated second with five symbols and 46 agents.
 
 The live runner stops the clock at every sampling instant and markout horizon, as the experiment
 runner does, so live metrics are measured at exactly the right times at any speed. The exception
