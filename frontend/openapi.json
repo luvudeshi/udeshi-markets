@@ -1,6 +1,62 @@
 {
   "components": {
     "schemas": {
+      "AccountFillOut": {
+        "additionalProperties": false,
+        "properties": {
+          "is_aggressor": {
+            "description": "True if your order removed liquidity.",
+            "title": "Is Aggressor",
+            "type": "boolean"
+          },
+          "order_id": {
+            "description": "Your order that traded.",
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "side": {
+            "description": "Your side of the trade.",
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "time_seconds": {
+            "title": "Time Seconds",
+            "type": "number"
+          },
+          "trade_id": {
+            "title": "Trade Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trade_id",
+          "order_id",
+          "time_seconds",
+          "symbol",
+          "side",
+          "price",
+          "quantity",
+          "is_aggressor"
+        ],
+        "title": "AccountFillOut",
+        "type": "object"
+      },
       "AgentDetailOut": {
         "additionalProperties": false,
         "properties": {
@@ -844,6 +900,56 @@
         "title": "ComparisonResultOut",
         "type": "object"
       },
+      "EventOut": {
+        "additionalProperties": false,
+        "description": "An event a visitor caused.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "description": "1, 2, ... in the order they happened in this run.",
+            "title": "Id",
+            "type": "integer"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None for market-wide events.",
+            "title": "Symbol"
+          },
+          "time_seconds": {
+            "title": "Time Seconds",
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "news",
+              "shock",
+              "liquidity",
+              "volatility"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "time_seconds",
+          "symbol",
+          "description"
+        ],
+        "title": "EventOut",
+        "type": "object"
+      },
       "ExperimentDetailOut": {
         "additionalProperties": false,
         "properties": {
@@ -1263,6 +1369,245 @@
         "title": "Health",
         "type": "object"
       },
+      "InputOut": {
+        "additionalProperties": false,
+        "description": "One external input and its position in the run: it happened at ``time_ns``, after exactly\n``events_processed`` queued events. Only the fields of its type are present.",
+        "properties": {
+          "duration_ns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ns"
+          },
+          "events_processed": {
+            "title": "Events Processed",
+            "type": "integer"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Change in the log fundamental value.",
+            "title": "Impact"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "order_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "limit",
+                  "market"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Type"
+          },
+          "price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Ticks"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "self_trade_prevention": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allow",
+                  "cancel_resting",
+                  "cancel_incoming"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Self Trade Prevention"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "buy",
+                  "sell"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "time_in_force": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gtc",
+                  "ioc"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time In Force"
+          },
+          "time_ns": {
+            "title": "Time Ns",
+            "type": "integer"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "order",
+                  "cancel"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "news",
+                  "shock",
+                  "liquidity",
+                  "volatility"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "type",
+          "time_ns",
+          "events_processed"
+        ],
+        "title": "InputOut",
+        "type": "object"
+      },
+      "InputsOut": {
+        "additionalProperties": false,
+        "description": "Everything needed to reproduce a run so far, and the digest the reproduction must have.",
+        "properties": {
+          "complete": {
+            "description": "False once there were more inputs than are recorded.",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "events_processed": {
+            "title": "Events Processed",
+            "type": "integer"
+          },
+          "inputs": {
+            "description": "Every external input, in order.",
+            "items": {
+              "$ref": "#/components/schemas/InputOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/SimulationCreate",
+            "description": "The effective configuration."
+          },
+          "state": {
+            "enum": [
+              "created",
+              "running",
+              "paused",
+              "stopped",
+              "completed",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "time_ns": {
+            "title": "Time Ns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request",
+          "inputs",
+          "complete",
+          "state",
+          "time_ns",
+          "events_processed",
+          "digest"
+        ],
+        "title": "InputsOut",
+        "type": "object"
+      },
       "InstrumentIn": {
         "additionalProperties": false,
         "properties": {
@@ -1323,6 +1668,44 @@
           "cumulative_quantity"
         ],
         "title": "LevelOut",
+        "type": "object"
+      },
+      "LiquidityEventIn": {
+        "additionalProperties": false,
+        "description": "A forced market order, sent by the market environment.",
+        "properties": {
+          "quantity": {
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "pattern": "^[A-Z0-9][A-Z0-9.\\-]{0,15}$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "type": {
+            "const": "liquidity",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "symbol",
+          "side",
+          "quantity"
+        ],
+        "title": "LiquidityEventIn",
         "type": "object"
       },
       "MarketDetailOut": {
@@ -2139,6 +2522,49 @@
         "title": "MicrostructureMetrics",
         "type": "object"
       },
+      "NewsEventIn": {
+        "additionalProperties": false,
+        "description": "Public news: the fundamental value moves and every agent is told.",
+        "properties": {
+          "change_percent": {
+            "description": "Change of the fundamental value, in percent; not zero.",
+            "maximum": 20.0,
+            "minimum": -20.0,
+            "title": "Change Percent",
+            "type": "number"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted: a headline like the market's own.",
+            "title": "Headline"
+          },
+          "symbol": {
+            "pattern": "^[A-Z0-9][A-Z0-9.\\-]{0,15}$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "type": {
+            "const": "news",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "change_percent",
+          "type"
+        ],
+        "title": "NewsEventIn",
+        "type": "object"
+      },
       "NewsOut": {
         "additionalProperties": false,
         "properties": {
@@ -2165,6 +2591,15 @@
             "title": "Sentiment",
             "type": "string"
           },
+          "source": {
+            "description": "Whether the market environment or a visitor published it.",
+            "enum": [
+              "market",
+              "visitor"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "symbol": {
             "title": "Symbol",
             "type": "string"
@@ -2180,7 +2615,8 @@
           "impact",
           "change_percent",
           "sentiment",
-          "headline"
+          "headline",
+          "source"
         ],
         "title": "NewsOut",
         "type": "object"
@@ -2631,6 +3067,110 @@
         "title": "PairIn",
         "type": "object"
       },
+      "PortfolioOut": {
+        "additionalProperties": false,
+        "properties": {
+          "cash": {
+            "title": "Cash",
+            "type": "number"
+          },
+          "equity": {
+            "description": "Cash plus positions at the marks.",
+            "title": "Equity",
+            "type": "number"
+          },
+          "positions": {
+            "description": "Every market you have traded, including those you are flat in again.",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioPositionOut"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "realized_pnl": {
+            "title": "Realized Pnl",
+            "type": "number"
+          },
+          "total_pnl": {
+            "description": "Equity minus initial cash.",
+            "title": "Total Pnl",
+            "type": "number"
+          },
+          "unrealized_pnl": {
+            "title": "Unrealized Pnl",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cash",
+          "equity",
+          "realized_pnl",
+          "unrealized_pnl",
+          "total_pnl",
+          "positions"
+        ],
+        "title": "PortfolioOut",
+        "type": "object"
+      },
+      "PortfolioPositionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "average_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average cost. None when flat.",
+            "title": "Average Price"
+          },
+          "bought": {
+            "title": "Bought",
+            "type": "integer"
+          },
+          "market_price": {
+            "description": "The mark: the midprice when both sides are quoted, else the last trade, else the reference price.",
+            "title": "Market Price",
+            "type": "number"
+          },
+          "quantity": {
+            "description": "Shares held (negative: short).",
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "realized_pnl": {
+            "title": "Realized Pnl",
+            "type": "number"
+          },
+          "sold": {
+            "title": "Sold",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "unrealized_pnl": {
+            "title": "Unrealized Pnl",
+            "type": "number"
+          }
+        },
+        "required": [
+          "symbol",
+          "quantity",
+          "average_price",
+          "market_price",
+          "unrealized_pnl",
+          "realized_pnl",
+          "bought",
+          "sold"
+        ],
+        "title": "PortfolioPositionOut",
+        "type": "object"
+      },
       "PositionOut": {
         "additionalProperties": false,
         "properties": {
@@ -2685,6 +3225,41 @@
           "trades"
         ],
         "title": "PositionOut",
+        "type": "object"
+      },
+      "PresetOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/SimulationCreate",
+            "description": "The body for POST /api/simulations."
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "watch": {
+            "description": "What to look at once it runs.",
+            "title": "Watch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary",
+          "watch",
+          "request"
+        ],
+        "title": "PresetOut",
         "type": "object"
       },
       "RunOut": {
@@ -2750,6 +3325,36 @@
           "wall_seconds"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "ShockEventIn": {
+        "additionalProperties": false,
+        "description": "An unannounced jump of the fundamental value: agents can only infer it.",
+        "properties": {
+          "change_percent": {
+            "description": "Change of the fundamental value, in percent; not zero.",
+            "maximum": 20.0,
+            "minimum": -20.0,
+            "title": "Change Percent",
+            "type": "number"
+          },
+          "symbol": {
+            "pattern": "^[A-Z0-9][A-Z0-9.\\-]{0,15}$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "type": {
+            "const": "shock",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "change_percent",
+          "type"
+        ],
+        "title": "ShockEventIn",
         "type": "object"
       },
       "SimulationCreate": {
@@ -3148,6 +3753,29 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VolatilityEventIn": {
+        "additionalProperties": false,
+        "description": "The volatile regime, held for ``seconds`` of simulated time.",
+        "properties": {
+          "seconds": {
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Seconds",
+            "type": "number"
+          },
+          "type": {
+            "const": "volatility",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "seconds"
+        ],
+        "title": "VolatilityEventIn",
         "type": "object"
       }
     }
@@ -3735,6 +4363,74 @@
         ]
       }
     },
+    "/api/fills": {
+      "get": {
+        "description": "Your most recent fills, newest first.",
+        "operationId": "list_fills_api_fills_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Defaults to the active (most recently created) simulation.",
+            "in": "query",
+            "name": "simulation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the active (most recently created) simulation.",
+              "title": "Simulation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountFillOut"
+                  },
+                  "title": "Response List Fills Api Fills Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Fills",
+        "tags": [
+          "account"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "health_api_health_get",
@@ -3866,6 +4562,67 @@
           }
         },
         "summary": "Get Market",
+        "tags": [
+          "markets"
+        ]
+      }
+    },
+    "/api/markets/{symbol}/flatten": {
+      "post": {
+        "description": "Closes your position with a market order for the whole of it. On a thin book it can fill\nin part (``cancelled_quantity`` is what is left). 409 ``flat`` without a position.",
+        "operationId": "flatten_api_markets__symbol__flatten_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Defaults to the active (most recently created) simulation.",
+            "in": "query",
+            "name": "simulation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the active (most recently created) simulation.",
+              "title": "Simulation Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flatten",
         "tags": [
           "markets"
         ]
@@ -4389,6 +5146,84 @@
         ]
       }
     },
+    "/api/portfolio": {
+      "get": {
+        "description": "Your cash, P&L and positions, valued at the current marks.",
+        "operationId": "get_portfolio_api_portfolio_get",
+        "parameters": [
+          {
+            "description": "Defaults to the active (most recently created) simulation.",
+            "in": "query",
+            "name": "simulation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the active (most recently created) simulation.",
+              "title": "Simulation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Portfolio",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/presets": {
+      "get": {
+        "description": "Ready-made markets. Post a preset's ``request`` to /api/simulations to create it.",
+        "operationId": "list_presets_api_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PresetOut"
+                  },
+                  "title": "Response List Presets Api Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Presets",
+        "tags": [
+          "presets"
+        ]
+      }
+    },
     "/api/simulations": {
       "get": {
         "operationId": "list_simulations_api_simulations_get",
@@ -4566,6 +5401,170 @@
           }
         },
         "summary": "Get Analytics",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/simulations/{simulation_id}/events": {
+      "get": {
+        "description": "The events visitors caused in this run, oldest first.",
+        "operationId": "list_events_api_simulations__simulation_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EventOut"
+                  },
+                  "title": "Response List Events Api Simulations  Simulation Id  Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Events",
+        "tags": [
+          "simulations"
+        ]
+      },
+      "post": {
+        "description": "Causes an event in the market at the current simulated time, running or paused: public\nnews, an unannounced shock, a forced market order or a spell of high volatility. The run\nstays deterministic: the event is digested and recorded (see the inputs endpoint).",
+        "operationId": "cause_event_api_simulations__simulation_id__events_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "liquidity": "#/components/schemas/LiquidityEventIn",
+                    "news": "#/components/schemas/NewsEventIn",
+                    "shock": "#/components/schemas/ShockEventIn",
+                    "volatility": "#/components/schemas/VolatilityEventIn"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NewsEventIn"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ShockEventIn"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LiquidityEventIn"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VolatilityEventIn"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cause Event",
+        "tags": [
+          "simulations"
+        ]
+      }
+    },
+    "/api/simulations/{simulation_id}/inputs": {
+      "get": {
+        "description": "The configuration, every external input (orders, cancels and events) with its exact\nposition, and the digest. ``python -m udeshi_api.replay`` reproduces the run from it.",
+        "operationId": "get_inputs_api_simulations__simulation_id__inputs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Inputs",
         "tags": [
           "simulations"
         ]

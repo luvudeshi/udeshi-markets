@@ -6,7 +6,16 @@ from udeshi_api.configs import market_configs
 from udeshi_api.deps import Sessions
 from udeshi_api.errors import ApiError
 from udeshi_api.experiment_schemas import AnalyticsOut
-from udeshi_api.schemas import MarketIn, SimulationCreate, SimulationOut, SpeedIn, StepIn
+from udeshi_api.schemas import (
+    EventIn,
+    EventOut,
+    InputsOut,
+    MarketIn,
+    SimulationCreate,
+    SimulationOut,
+    SpeedIn,
+    StepIn,
+)
 from udeshi_api.settings import Settings
 from udeshi_markets.agents import PopulationConfig
 from udeshi_markets.simulation import (
@@ -147,3 +156,24 @@ async def get_analytics(simulation_id: str, sessions: Sessions) -> AnalyticsOut:
     or a market environment). Live sampling happens as the runner advances: markouts are read at
     the first sampling stop at or after their horizon."""
     return sessions.get(simulation_id).analytics()
+
+
+@router.post("/{simulation_id}/events", status_code=status.HTTP_201_CREATED)
+async def cause_event(simulation_id: str, body: EventIn, sessions: Sessions) -> EventOut:
+    """Causes an event in the market at the current simulated time, running or paused: public
+    news, an unannounced shock, a forced market order or a spell of high volatility. The run
+    stays deterministic: the event is digested and recorded (see the inputs endpoint)."""
+    return sessions.get(simulation_id).cause(body)
+
+
+@router.get("/{simulation_id}/events")
+async def list_events(simulation_id: str, sessions: Sessions) -> list[EventOut]:
+    """The events visitors caused in this run, oldest first."""
+    return sessions.get(simulation_id).events.all()
+
+
+@router.get("/{simulation_id}/inputs", response_model_exclude_none=True)
+async def get_inputs(simulation_id: str, sessions: Sessions) -> InputsOut:
+    """The configuration, every external input (orders, cancels and events) with its exact
+    position, and the digest. ``python -m udeshi_api.replay`` reproduces the run from it."""
+    return sessions.get(simulation_id).inputs()

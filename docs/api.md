@@ -43,7 +43,7 @@ Settings come from environment variables:
   | Status | Codes |
   | --- | --- |
   | 404 | `unknown_simulation`, `no_active_simulation`, `unknown_symbol`, `order_not_found`, `unknown_agent`, `not_found` |
-  | 409 | `invalid_state` (e.g. pausing a simulation that is not running) |
+  | 409 | `invalid_state` (e.g. pausing a simulation that is not running), `no_analytics`, `flat` (no position to flatten), and for events `no_environment`, `too_many_events` and `change_too_large` |
   | 405 | `http_error`, with an `Allow` header listing every method of the path |
   | 422 | `validation_error` (with per-field `details`; also for infinities, NaN and out-of-range ids), `invalid_configuration` (including a bar budget above `UDESHI_MAX_BARS`), `invalid_price`, `invalid_interval` |
   | 500 | `internal_error` (logged with traceback; no internals in the response) |
@@ -61,6 +61,30 @@ Settings come from environment variables:
 | `POST /api/simulations/{id}/start` · `pause` · `resume` · `stop` · `reset` | — | Lifecycle transitions (409 when not allowed). |
 | `POST /api/simulations/{id}/speed` | `{"speed": 10}` | Simulated seconds per wall-clock second. |
 | `POST /api/simulations/{id}/step` | `{"events": 100}` | Processes events one batch at a time; only while paused. |
+| `POST /api/simulations/{id}/events` | see [Events](#events) | Causes an event in the market (201). |
+| `GET /api/simulations/{id}/events` | — | The events visitors caused in this run, oldest first. |
+| `GET /api/simulations/{id}/inputs` | — | The input log: `request` (the effective configuration), `inputs` (every manual order, cancel and event with its exact position, `time_ns` and `events_processed`), `complete`, `state`, `time_ns`, `events_processed` and `digest`. `python -m udeshi_api.replay` reproduces the run from it; see [simulation-engine.md](simulation-engine.md#external-inputs-and-replay). |
+| `GET /api/presets` | — | Ready-made markets: `id`, `name`, `summary`, `watch` (what to look at) and `request`, the body to post to `/api/simulations`. The first (`liquid`) is the default quick start. Their behaviour is [measured](simulation-engine.md#market-presets). |
+
+#### Events
+
+`POST /api/simulations/{id}/events` applies one event at the current simulated time, whether the
+simulation is running or paused. The body depends on `type`:
+
+| `type` | Other fields | Effect |
+| --- | --- | --- |
+| `news` | `symbol`, `change_percent` (−20 to 20, not 0), `headline` (optional, at most 120 printable characters) | The fundamental value changes and every agent is told. It appears in `GET /api/news` with `source: "visitor"`. |
+| `shock` | `symbol`, `change_percent` | The same change, unannounced. |
+| `liquidity` | `symbol`, `side`, `quantity` | A market order from the market environment. |
+| `volatility` | `seconds` (1 to 3600, simulated) | The high-volatility regime for that long. |
+
+The response is `{id, type, time_seconds, symbol, description}`: `id` counts from 1 in each run,
+`symbol` is `null` for `volatility`, and `description` is a sentence to show, including how much
+of a forced order filled and at what average price. Errors: 409 `no_environment` for a
+simulation without agents or a market, 409 `invalid_state` unless it is running or paused, 409
+`too_many_events` after 200 events in one run, and 409 `change_too_large` if a value would end up
+more than tenfold from its starting price. A refused event changes nothing. The run stays
+deterministic: events are digested and recorded in the input log.
 
 ### Markets
 
@@ -73,7 +97,10 @@ Settings come from environment variables:
 | `GET /api/markets/{symbol}/history?interval_seconds=&limit=500` | Closed OHLCV bars. The interval must be a whole multiple of the simulation's bar interval. |
 | `GET /api/markets/{symbol}/orders` | Your (the API user's) resting orders. |
 | `POST /api/markets/{symbol}/orders` | Submit an order as the API user: `side`, `type` (`limit` or `market`), `price` (limit only), `quantity`, `time_in_force` (`gtc` or `ioc`), `self_trade_prevention`. It is processed immediately at the current simulated time, and the response includes its status and fills (201). |
+| `POST /api/markets/{symbol}/flatten` | Closes your position with a market order for all of it (201, the same response as an order). Your own resting orders in its way are cancelled, since trading with them would close nothing. On a thin book it can fill in part: `cancelled_quantity` is what is left. 409 `flat` without a position. |
 | `DELETE /api/markets/{symbol}/orders/{order_id}` | Cancel one of your resting orders. Another participant's order is reported as `order_not_found`, exactly like a missing one, so order ids cannot be probed. |
+| `GET /api/fills?limit=50` | Your fills, newest first, passive ones included: `trade_id`, `order_id` (your order), `time_seconds`, `symbol`, `side` (yours), `price`, `quantity`, `is_aggressor`. The last 1,000 are kept. |
+| `GET /api/portfolio` | Your `cash`, `equity`, `realized_pnl`, `unrealized_pnl`, `total_pnl`, and `positions` for every market you have traded: `quantity` (negative: short), `average_price` (`null` when flat), `market_price` (the mark), `unrealized_pnl`, `realized_pnl`, `bought` and `sold`. |
 
 The API user is a participant of the simulation, with id `1000000`. Its orders go through the
 same kernel path, digest and ownership checks as any agent's.
@@ -117,7 +144,7 @@ same symbol twice, and an instrument following two leaders.
 | --- | --- |
 | `GET /api/agents` | Every participant, in id order: the agents, the market environment (id `999999`, strategy `environment`; its trades are the liquidity shocks) and the API user (id `1000000`, strategy `manual`). Each has `strategy`, `symbols`, `cash`, `equity`, `total_pnl`, `realized_pnl`, `unrealized_pnl`, `return_pct`, `sharpe_ratio` (per hour, from the live analytics; `null` until defined, and for simulations without a market), `positions` (shares per symbol), `trades`, `orders_submitted`, `fills` and `filled_quantity`. |
 | `GET /api/agents/{id}` | The same, plus `position_details` (quantity, average price, realized and unrealized P&L, shares bought and sold), `open_orders`, its last 50 order reports (`recent_orders`), `stats` (orders, rejections, cancels, fills, aggressive and passive fills; `null` for the user and the environment) and the strategy's own `metrics`: for a market maker `spread_earned`, `adverse_selection` and `markouts_measured`; for a pairs trader its last `z_score`; for the environment its news, shock and regime counts. |
-| `GET /api/news?limit=50` | Published news, oldest first: `time_seconds`, `symbol`, `impact` (the change in the log fundamental), `change_percent` (the same change in percent, (e^impact − 1) × 100), `sentiment` (`positive`, `negative`, or `neutral` for news that moved nothing) and `headline`. Unannounced shocks never appear. |
+| `GET /api/news?limit=50` | Published news, oldest first: `time_seconds`, `symbol`, `impact` (the change in the log fundamental), `change_percent` (the same change in percent, (e^impact − 1) × 100), `sentiment` (`positive`, `negative`, or `neutral` for news that moved nothing), `headline` and `source` (`market`, or `visitor` for an [event](#events)). Unannounced shocks never appear. |
 
 **Accounting.** Cash and positions come from the kernel's portfolios, which book every
 execution exactly (with rational numbers) and use average-cost realized P&L. Positions are valued
@@ -172,9 +199,9 @@ stored per run, not the full time series.
 
 1. **Snapshot first.** On connect the server sends one `snapshot` message:
    `{"type": "snapshot", "simulation": {...status...}, "markets": [{"symbol", "book", "market",
-   "trades", "bars"}], "agents": [...], "news": [...]}`. It carries the 100 most recent trades
+   "trades", "bars"}], "agents": [...], "news": [...], "events": [...]}`. It carries the 100 most recent trades
    and closed bars per subscribed symbol, every participant as in `GET /api/agents`, and the 20
-   most recent news items for the subscribed symbols. A client replaces everything it holds with
+   most recent news items and visitor events for the subscribed symbols. A client replaces everything it holds with
    a snapshot.
 2. **Then incremental updates, once per runner tick, only when something changed:**
 
@@ -186,6 +213,7 @@ stored per run, not the full time series.
    | `trades` | `symbol`, the new trades (with `buyer` and `seller`, as on the tape endpoint) and `omitted`. A jump in simulated time can trade more than the tape keeps: the message carries the newest 1,000 (never more than `UDESHI_TRADE_HISTORY`), each with its counterparties, and counts the rest in `omitted`. |
    | `bars` | `symbol`, the newly closed OHLCV bars, and `omitted`. A jump in simulated time (a step to the end, a fast tick) can close many bars at once: the message carries the newest 1,000 and counts the rest in `omitted`; the history endpoint has them all. |
    | `news` | One published news item (the fields of `GET /api/news`), for subscribed symbols. It comes before the book and trade updates of the same tick. |
+   | `event` | Something a visitor did ([Events](#events)): `kind` (the event's own type: `type` names the message), `id`, `time_seconds`, `symbol` and `description`. It comes before everything it caused; market-wide events go to every client. |
    | `agents` | The leaderboard: every participant, as in `GET /api/agents`. Sent at most once per second of wall time, only when something in it changed, and only for simulations with agents or a market environment. |
    | `closed` | The simulation was deleted; the server then closes the socket. |
 

@@ -7,6 +7,7 @@ Protocol (server to client, JSON text frames):
   {"type": "market", ...}       market summary for a symbol
   {"type": "trades", "symbol", "trades": [...]}              new public trades
   {"type": "bars", "symbol", "bars": [...], "omitted": n}    newly closed OHLCV bars
+  {"type": "event", "kind", ...}   something a visitor did to the market
   {"type": "closed"}            the simulation was deleted; the server then closes the socket
 A connection starts with a snapshot, then receives incremental updates once per runner tick.
 A new snapshot arrives after a reset, or if the client fell so far behind that its buffer could

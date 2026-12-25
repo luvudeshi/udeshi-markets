@@ -132,6 +132,13 @@ async def submit_order(
     return sessions.resolve(simulation_id).submit(symbol, order)
 
 
+@router.post("/{symbol}/flatten", status_code=status.HTTP_201_CREATED)
+async def flatten(symbol: str, sessions: Sessions, simulation_id: SimulationId = None) -> OrderOut:
+    """Closes your position with a market order for the whole of it. On a thin book it can fill
+    in part (``cancelled_quantity`` is what is left). 409 ``flat`` without a position."""
+    return sessions.resolve(simulation_id).flatten(symbol)
+
+
 @router.delete("/{symbol}/orders/{order_id}")
 async def cancel_order(
     symbol: str,

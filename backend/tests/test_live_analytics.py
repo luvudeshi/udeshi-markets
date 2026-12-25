@@ -118,8 +118,8 @@ def test_a_reset_starts_the_analytics_afresh(client: TestClient, manager: Sessio
     assert session.observer is observer  # The same observer, reset with the simulation...
     assert observer.samples == 0  # ...so nothing of the previous run remains.
     assert all(a.trades == 0 for a in observer.aggregates)
-    # Exactly one of each is registered: the counterparty ledger and the analytics.
-    assert session.simulation._observers == [session.counterparties, observer]
+    # Exactly one of each is registered: counterparty ledger, visitor events, analytics.
+    assert session.simulation._observers == [session.counterparties, session.events, observer]
     analytics = get(client, f"/api/simulations/{simulation_id}/analytics")
     assert analytics["samples"] == 0
     assert all(m["volume"] == 0 for m in analytics["market"])
