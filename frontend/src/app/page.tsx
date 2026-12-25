@@ -73,7 +73,10 @@ export default function TerminalPage() {
         className="relative min-h-0 flex-1 gap-px overflow-y-auto overscroll-contain max-md:flex max-md:flex-col md:grid md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[auto_minmax(280px,1.2fr)_auto_minmax(200px,1fr)] lg:grid-cols-[272px_minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)_minmax(0,38%)] lg:overflow-hidden 2xl:grid-cols-[288px_minmax(0,1fr)_372px] min-[110rem]:grid-cols-[312px_minmax(0,1fr)_352px_400px]"
       >
         <SymbolChips className="flex md:col-span-2 lg:hidden" />
-        <PriceChart className="max-md:h-[40dvh] max-md:min-h-56 max-md:shrink-0 lg:col-start-2 lg:row-start-1" />
+        {/* On a phone the chart makes room for the ticket, which is taller than the other panels. */}
+        <PriceChart
+          className={`${view === "trade" ? "max-md:h-[28dvh] max-md:min-h-44" : "max-md:h-[40dvh] max-md:min-h-56"} max-md:shrink-0 lg:col-start-2 lg:row-start-1`}
+        />
         <PageTabs className="flex md:col-start-1 md:row-start-3 lg:hidden" />
         <Pane hidden={phone && view !== "book"}>
           <OrderBook
