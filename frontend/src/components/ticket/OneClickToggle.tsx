@@ -17,7 +17,7 @@ export function OneClickToggle({ className = "" }: { className?: string }) {
           : "Off: pressing a price in the book only fills in the ticket"
       }
       data-testid="one-click"
-      className={`inline-flex h-5.5 items-center gap-1.5 rounded-[2px] border px-1.5 text-2xs whitespace-nowrap transition-colors touch:h-11 touch:px-3 touch:text-data ${
+      className={`inline-flex h-5.5 items-center gap-1.5 rounded-[2px] border px-1.5 text-2xs whitespace-nowrap touch:h-11 touch:px-3 touch:text-data ${
         on
           ? "border-accent bg-accent font-medium text-bg"
           : "border-line-strong text-muted hover:bg-hover hover:text-text"

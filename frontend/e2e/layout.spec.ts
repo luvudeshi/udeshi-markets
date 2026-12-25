@@ -573,7 +573,11 @@ test("the pages pass axe's WCAG A and AA rules", async ({ page, request }) => {
   await page.getByRole("radio", { name: "Sell" }).click(); // There are bids, and no asks.
   await page.getByTestId("ticket-submit").click();
   await expect(page.getByTestId("ticket-result")).toBeVisible();
+  await page.getByTestId("ticket-submit").hover();
+  await page.waitForTimeout(500);
+  expect(await violations(page)).toEqual([]);
   await page.getByTestId("one-click").first().click();
+  await page.waitForTimeout(500);
   expect(await violations(page)).toEqual([]);
   await page.getByRole("tab", { name: "Portfolio" }).click();
   await expect(page.getByTestId("portfolio-fill").first()).toBeVisible();

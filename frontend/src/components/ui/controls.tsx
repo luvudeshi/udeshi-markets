@@ -6,12 +6,13 @@ import { useRoving } from "./roving";
 
 type Tone = "default" | "primary" | "bid" | "ask" | "ghost";
 
-/** "primary" is solid, and meant for the one action a view is about. */
+/** "primary" is solid, and meant for the one action a view is about. (Red text on a stronger red
+ * than this one's under the pointer would be under 4.5:1.) */
 const TONES: Record<Tone, string> = {
   default: "border-line-strong bg-raised text-text hover:bg-hover",
   primary: "border-accent bg-accent text-bg hover:border-accent/85 hover:bg-accent/85",
-  bid: "border-bid/60 bg-bid-soft text-bid hover:bg-bid/25",
-  ask: "border-ask/60 bg-ask-soft text-ask hover:bg-ask/25",
+  bid: "border-bid/60 bg-bid-soft text-bid hover:border-bid hover:bg-bid/25",
+  ask: "border-ask/60 bg-ask-soft text-ask hover:border-ask hover:bg-ask/18",
   ghost: "border-transparent bg-transparent text-muted hover:bg-hover hover:text-text",
 };
 
