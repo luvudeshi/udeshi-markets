@@ -26,7 +26,7 @@ from udeshi_api.hub import Message, StreamHub
 from udeshi_api.manual import MANUAL_TRADER_ID as MANUAL_TRADER_ID  # Re-exported.
 from udeshi_api.manual import ManualTrader
 from udeshi_api.participants import STATUS_NAMES, ParticipantViews, news_out, reason_name
-from udeshi_api.runner import LiveRunner
+from udeshi_api.runner import REST_SECONDS, SLICE_EVENTS, LiveRunner
 from udeshi_api.schemas import (
     AgentDetailOut,
     AgentOut,
@@ -75,6 +75,8 @@ from udeshi_markets.simulation import (
 
 logger = logging.getLogger("udeshi_api.sessions")
 
+STARTING_SECONDS = 30.0
+"""How long after its creation a simulation that was not started yet counts as about to be."""
 SNAPSHOT_TRADES = 100
 """Most recent trades per symbol in a stream snapshot."""
 SNAPSHOT_BARS = 100
@@ -120,10 +122,13 @@ class LiveSession:
         *,
         population: PopulationConfig | None = None,
         environment: EnvironmentConfig | None = None,
+        warmup_ns: int = 0,
+        name: str | None = None,
     ):
         """With ``population``, trading agents share the market with the API user (in
         ``environment``, which is then required). With only ``environment``, the market has
-        fundamental values and exogenous events but no agents."""
+        fundamental values and exogenous events but no agents. Once started, the simulation
+        first runs to ``warmup_ns`` as fast as it can."""
         if population is not None and environment is None:
             raise ValueError("agents need a market environment")
         self._id = session_id
@@ -133,8 +138,13 @@ class LiveSession:
         self.environment_config = environment
         self._speed = speed
         self._settings = settings
+        self.name = name
+        self.warmup_ns = warmup_ns
+        self.control_key = secrets.token_urlsafe(16)
         self.error: str | None = None
         self._trader = ManualTrader()
+        self._step: object | None = None  # Identifies the step in progress, if any.
+        self._quiet = False  # Whether updates were withheld (in a warm-up) since the last one.
 
         def participants() -> list[Participant]:
             self._trader = ManualTrader()
@@ -165,12 +175,14 @@ class LiveSession:
         # A batch can hold more trades than the tape (and the counterparty ledger) keeps; only
         # the ones still recorded are streamed, so every streamed trade names both sides.
         self._stream_trades = min(STREAM_TRADE_LIMIT, settings.trade_history_limit)
-        self.hub = StreamHub(settings.stream_queue_size, self.snapshot_message)
         self.runner = LiveRunner(
             self,
             tick_seconds=settings.tick_seconds,
             max_events_per_tick=settings.max_events_per_tick,
+            budget_seconds=settings.tick_budget_seconds,
+            idle_pause_seconds=settings.idle_pause_seconds,
         )
+        self.hub = StreamHub(settings.stream_queue_size, self.snapshot_message, self._watched)
 
     # ---- Paced protocol ----------------------------------------------------------------------
     @property
@@ -184,6 +196,16 @@ class LiveSession:
     @property
     def speed(self) -> float:
         return self._speed
+
+    @property
+    def viewers(self) -> int:
+        return self.hub.subscriber_count
+
+    def _watched(self) -> None:
+        """A viewer arrived: its snapshot follows."""
+        self.runner.wake()
+        if self.viewers == 1:  # That snapshot tells everyone there is to tell the status.
+            self._last_status = self.status_message()
 
     def record_failure(self, error: BaseException) -> None:
         self.error = f"{type(error).__name__}: {error}"
@@ -270,6 +292,21 @@ class LiveSession:
         return found
 
     # ---- Lifecycle ---------------------------------------------------------------------------
+    @property
+    def warming(self) -> bool:
+        """True while the simulation runs through its warm-up."""
+        simulation = self._simulation
+        return simulation.state is SimulationState.RUNNING and simulation.now < self.warmup_ns
+
+    @property
+    def idle(self) -> bool:
+        return self._simulation.state is SimulationState.RUNNING and self.runner.idle
+
+    @property
+    def effective_speed(self) -> float | None:
+        running = self._simulation.state is SimulationState.RUNNING
+        return self.runner.effective_speed if running else None
+
     def start(self) -> None:
         self._simulation.start()
         self.runner.start()
@@ -282,16 +319,19 @@ class LiveSession:
 
     def resume(self) -> None:
         self._simulation.resume()
-        self.runner.start()  # No-op if still running.
+        self._step = None
+        self.runner.start()  # Only ends an idle pause if it is still running.
         self.publish_changes()
 
     async def stop(self) -> None:
         self._simulation.stop()
+        self._step = None
         await self.runner.stop()
         self.publish_changes()
 
     async def reset(self) -> None:
         await self.runner.stop()
+        self._step = None
         self._simulation.reset()  # Also resets the observer (SimulationObserver.on_reset).
         self.error = None
         # The previous state no longer applies (trade ids even restart at 1), so incremental
@@ -299,14 +339,38 @@ class LiveSession:
         self._simulation.drain_changes()
         self._last_status = self.status_message()
         self._last_leaderboard = None
+        self._quiet = False
         self.hub.resync_all()
 
-    def step(self, events: int) -> int:
-        if self._simulation.state is not SimulationState.PAUSED:
+    async def step(self, events: int) -> int:
+        """Processes ``events`` events of a paused simulation. A long step gives way to other
+        requests every ``tick_budget_seconds``; one that resumes, stops, resets or deletes the
+        simulation ends it early. Returns the number of events processed."""
+        simulation = self._simulation
+        if simulation.state is not SimulationState.PAUSED:
             raise SimulationStateError("pause the simulation before stepping it")
-        processed = self._simulation.step(events)
-        if self.observer is not None:
-            self.observer.observe()
+        if self._step is not None:
+            raise ApiError(
+                status.HTTP_409_CONFLICT, "busy", "the simulation is still taking the last step"
+            )
+        step = self._step = object()
+        processed = 0
+        deadline = time.perf_counter() + self._settings.tick_budget_seconds
+        try:
+            while self._step is step and simulation.state is SimulationState.PAUSED:
+                # Slices of a fixed size, so what the observer samples depends on the events
+                # stepped through and not on how fast that went.
+                processed += simulation.step(min(SLICE_EVENTS, events - processed))
+                if self.observer is not None:
+                    self.observer.observe()
+                if processed >= events:
+                    break
+                if time.perf_counter() >= deadline:
+                    await asyncio.sleep(REST_SECONDS)
+                    deadline = time.perf_counter() + self._settings.tick_budget_seconds
+        finally:
+            if self._step is step:
+                self._step = None
         self.publish_changes()
         return processed
 
@@ -315,12 +379,14 @@ class LiveSession:
         self.publish_changes()
 
     async def close(self) -> None:
+        self._step = None
         await self.runner.stop()
         self.hub.close()
 
     def discard(self) -> asyncio.Task[None] | None:
         """Like ``close`` but without waiting: cancels the runner and returns its task (if it
         was running) for the caller to await later."""
+        self._step = None
         task = self.runner.cancel()
         self.hub.close()
         return task
@@ -430,6 +496,13 @@ class LiveSession:
                 volume=summary.volume,
                 digest=summary.digest,
             ),
+            name=self.name,
+            warmup_seconds=to_seconds(self.warmup_ns),
+            warming=self.warming,
+            effective_speed=self.effective_speed,
+            idle=self.idle,
+            viewers=self.viewers,
+            controlled=self._settings.owned_simulations,
         )
 
     def status_message(self) -> Message:
@@ -444,6 +517,13 @@ class LiveSession:
             "progress": simulation.now / simulation.config.duration_ns,
             "speed": self._speed,
             "error": self.error,
+            "name": self.name,
+            "warmup_seconds": to_seconds(self.warmup_ns),
+            "warming": self.warming,
+            "effective_speed": self.effective_speed,
+            "idle": self.idle,
+            "viewers": self.viewers,
+            "controlled": self._settings.owned_simulations,
         }
 
     def snapshot_message(self, symbols: frozenset[str] | None) -> Message:
@@ -487,13 +567,23 @@ class LiveSession:
         }
 
     def publish_changes(self) -> None:
+        """Sends subscribers what changed since the last call. In a warm-up that is only the
+        status: the market data goes by too fast to be worth sending, and every subscriber gets
+        a snapshot when the warm-up ends (or is paused or stopped)."""
         changes = self._simulation.drain_changes()
+        if self._quiet and not self.warming:
+            self._quiet = False
+            self._last_status = self.status_message()
+            self.hub.resync_all()
+            return
         batch: list[tuple[Message, str | None]] = []
         status_message = self.status_message()
         if status_message != self._last_status:  # Unchanged while paused: say nothing.
             batch.append((status_message, None))
             self._last_status = status_message
-        if self.hub.subscriber_count:  # Payloads are built only if someone will receive them.
+        if self.warming:
+            self._quiet = True
+        elif self.hub.subscriber_count:  # Payloads are built only if someone will receive them.
             batch.extend(self._updates(changes))
             leaderboard = self._leaderboard_update()
             if leaderboard is not None:
@@ -624,10 +714,16 @@ class SessionManager:
         *,
         population: PopulationConfig | None = None,
         environment: EnvironmentConfig | None = None,
+        warmup_ns: int = 0,
+        name: str | None = None,
     ) -> LiveSession:
         """Registers a new session and makes it active. Synchronous on purpose: registering it,
         evicting old sessions and the caller's response all see one consistent registry, with
-        no other request able to interleave."""
+        no other request able to interleave. Refused with 503 ``server_full`` when every slot
+        holds a simulation that somebody is watching."""
+        victims: list[LiveSession] = []
+        while len(self._sessions) - len(victims) >= self._settings.max_sessions:
+            victims.append(self._eviction_candidate(victims))
         session = LiveSession(
             secrets.token_hex(6),
             config,
@@ -635,11 +731,12 @@ class SessionManager:
             self._settings,
             population=population,
             environment=environment,
+            warmup_ns=warmup_ns,
+            name=name,
         )
         self._sessions[session.id] = session
         self._active = session.id
-        while len(self._sessions) > self._settings.max_sessions:
-            victim = self._eviction_candidate()
+        for victim in victims:
             del self._sessions[victim.id]
             task = victim.discard()
             if task is not None:  # Awaited at shutdown.
@@ -654,6 +751,31 @@ class SessionManager:
         if session is None:
             raise not_found("unknown_simulation", f"no simulation with id '{session_id}'")
         return session
+
+    def controlled(self, session_id: str | None, key: str | None) -> LiveSession:
+        """The session for a request that changes it or trades in it: with
+        ``owned_simulations``, only its creator, who holds the control key, may do that."""
+        session = self.resolve(session_id)
+        if self._settings.owned_simulations and not secrets.compare_digest(
+            (key or "").encode(), session.control_key.encode()
+        ):
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "not_yours",
+                "somebody else started this simulation: you can watch it, or start your own",
+            )
+        return session
+
+    def check_stream_capacity(self, session: LiveSession) -> None:
+        """Raises 429 ``too_many_streams`` if another stream of ``session`` is over a limit."""
+        limits = self._settings
+        if 0 < limits.max_streams_per_simulation <= session.viewers:
+            message = "too many viewers of this simulation"
+        elif 0 < limits.max_streams <= sum(s.viewers for s in self._sessions.values()):
+            message = "too many viewers on this server"
+        else:
+            return
+        raise ApiError(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_streams", message)
 
     def active(self) -> LiveSession:
         if self._active is None:
@@ -685,10 +807,34 @@ class SessionManager:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
-    def _eviction_candidate(self) -> LiveSession:
-        """The oldest stopped or completed session, else the oldest session; never the active
-        one. (A session that was created but not started yet is kept like a running one: its
-        creator is presumably about to start it.)"""
-        candidates = [s for s in self._sessions.values() if s.id != self._active]
-        finished = [s for s in candidates if s.simulation.state in _FINISHED]
-        return (finished or candidates)[0]
+    def _eviction_candidate(self, chosen: list[LiveSession]) -> LiveSession:
+        """The session to give up next, after those already ``chosen``: a finished one nobody
+        watches, else one never started, else any other nobody watches, else a finished one
+        that is watched. Among equals, the one left unwatched the longest. One that somebody
+        watches and that can still run is never given up. (A session created moments ago is
+        kept like a running one: its creator is presumably about to start it.)"""
+        now = time.monotonic()
+
+        def rank(session: LiveSession) -> int | None:
+            finished = session.simulation.state in _FINISHED
+            if session.viewers:
+                return 3 if finished else None
+            if finished:
+                return 0
+            waited = now - session.hub.watched_at
+            never_started = session.simulation.state is SimulationState.CREATED
+            return 1 if never_started and waited >= STARTING_SECONDS else 2
+
+        ranked = [
+            ((order, session.hub.watched_at), session)
+            for session in self._sessions.values()
+            if session not in chosen and (order := rank(session)) is not None
+        ]
+        if not ranked:
+            raise ApiError(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "server_full",
+                f"all {self._settings.max_sessions} markets this server can hold are being "
+                "watched: watch one of them, or try again in a few minutes",
+            )
+        return min(ranked, key=lambda entry: entry[0])[1]

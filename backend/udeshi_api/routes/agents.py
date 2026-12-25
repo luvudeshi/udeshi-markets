@@ -4,8 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from udeshi_api.deps import Sessions
-from udeshi_api.routes.markets import SimulationId
+from udeshi_api.deps import Sessions, SimulationId
 from udeshi_api.schemas import AgentDetailOut, AgentOut, NewsOut
 
 router = APIRouter(prefix="/api", tags=["agents"])

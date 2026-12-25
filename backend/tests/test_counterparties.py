@@ -70,7 +70,9 @@ def test_a_big_step_streams_only_trades_whose_counterparties_are_known() -> None
     """One step can trade more than the tape (and the ledger) keeps. The stream sends the
     newest trades, all with buyer and seller, and counts the rest as omitted."""
     limit = 20
-    settings = Settings(tick_seconds=0.01, trade_history_limit=limit)
+    settings = Settings(  # A budget that lets the whole step go out as one batch.
+        tick_seconds=0.01, trade_history_limit=limit, tick_budget_seconds=5.0
+    )
     with TestClient(create_app(settings)) as client:
         simulation_id = create(client, agents=SMALL, speed=FROZEN, seed=6)["id"]
         action(client, simulation_id, "start")

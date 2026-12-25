@@ -10,6 +10,7 @@ already includes everything it missed. The same happens to every subscriber afte
 
 import asyncio
 import json
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -34,25 +35,46 @@ class Subscriber:
 
 
 class StreamHub:
-    def __init__(self, queue_size: int, snapshot: SnapshotFactory) -> None:
+    def __init__(
+        self,
+        queue_size: int,
+        snapshot: SnapshotFactory,
+        on_subscribe: Callable[[], None] | None = None,
+    ) -> None:
+        """``on_subscribe`` is called whenever a subscriber arrives, before its snapshot."""
         self._queue_size = queue_size
         self._snapshot = snapshot
+        self._on_subscribe = on_subscribe
         self._subscribers: set[Subscriber] = set()
+        self._watched_at = time.monotonic()
 
     def subscribe(self, symbols: frozenset[str] | None) -> Subscriber:
         """Registers a subscriber whose queue starts with a snapshot of the current state, so
         every later update follows it in order."""
         subscriber = Subscriber(asyncio.Queue(maxsize=self._queue_size), symbols)
-        subscriber.queue.put_nowait(encode(self._snapshot(symbols)))
-        self._subscribers.add(subscriber)
+        self._subscribers.add(subscriber)  # First, so the snapshot counts it as a viewer.
+        try:
+            if self._on_subscribe is not None:
+                self._on_subscribe()
+            subscriber.queue.put_nowait(encode(self._snapshot(symbols)))
+        except BaseException:
+            self._subscribers.discard(subscriber)
+            raise
         return subscriber
 
     def unsubscribe(self, subscriber: Subscriber) -> None:
         self._subscribers.discard(subscriber)
+        self._watched_at = time.monotonic()
 
     @property
     def subscriber_count(self) -> int:
         return len(self._subscribers)
+
+    @property
+    def watched_at(self) -> float:
+        """When (``time.monotonic``) the last subscriber left; when the hub was created, if
+        there has been none."""
+        return self._watched_at
 
     def publish(self, batch: Sequence[tuple[Message, str | None]]) -> None:
         """Queues one tick's updates, each ``(message, symbol)`` (symbol None: for everyone).

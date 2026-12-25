@@ -2,15 +2,17 @@
 
 Protocol (server to client, JSON text frames):
   {"type": "snapshot", "simulation": {...}, "markets": [...]}   full state; replaces the client's
-  {"type": "simulation", ...}   lifecycle state, simulated time, progress, speed
+  {"type": "simulation", ...}   lifecycle state, simulated time, progress, requested
+                                and achieved speed, warm-up, idle pause, viewers
   {"type": "book", ...}         order book for a symbol (the configured depth)
   {"type": "market", ...}       market summary for a symbol
   {"type": "trades", "symbol", "trades": [...]}              new public trades
   {"type": "bars", "symbol", "bars": [...], "omitted": n}    newly closed OHLCV bars
   {"type": "closed"}            the simulation was deleted; the server then closes the socket
 A connection starts with a snapshot, then receives incremental updates once per runner tick.
-A new snapshot arrives after a reset, or if the client fell so far behind that its buffer could
-not hold the updates. Client messages (text or binary) are ignored.
+A new snapshot arrives after a reset, at the end of a warm-up (during which only the status is
+sent), or if the client fell so far behind that its buffer could not hold the updates. Client
+messages (text or binary) are ignored.
 """
 
 import asyncio
@@ -31,6 +33,7 @@ logger = logging.getLogger("udeshi_api.stream")
 # Application-defined WebSocket close codes (4000-4999).
 CLOSE_UNKNOWN_SIMULATION = 4404
 CLOSE_UNKNOWN_SYMBOL = 4400
+CLOSE_TOO_MANY_STREAMS = 4429
 
 
 @router.websocket("/api/simulations/{simulation_id}/stream")
@@ -57,6 +60,11 @@ async def stream(
                 code=CLOSE_UNKNOWN_SYMBOL, reason=f"unknown symbols: {', '.join(unknown)}"
             )
             return
+    try:
+        sessions.check_stream_capacity(session)
+    except ApiError as error:
+        await websocket.close(code=CLOSE_TOO_MANY_STREAMS, reason=error.message)
+        return
 
     subscriber = session.hub.subscribe(requested)  # Its queue starts with the snapshot.
     try:

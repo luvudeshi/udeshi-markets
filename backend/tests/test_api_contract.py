@@ -334,8 +334,11 @@ def test_configuration_round_trips(client: TestClient) -> None:
         order_latency_ms=12.5,
         bar_interval_seconds=0.5,
         speed=3,
+        name="round trip",
+        warmup_seconds=5,
     )
-    echoed = {k: created[k] for k in created if k not in ("id", "created_at", "summary")}
+    not_echoed = ("id", "created_at", "summary", "control_key")
+    echoed = {k: created[k] for k in created if k not in not_echoed}
     assert echoed == {
         "state": "created",
         "active": True,
@@ -351,6 +354,13 @@ def test_configuration_round_trips(client: TestClient) -> None:
         "agents": None,
         "market": None,
         "error": None,
+        "name": "round trip",
+        "warmup_seconds": 5.0,
+        "warming": False,
+        "effective_speed": None,
+        "idle": False,
+        "viewers": 0,
+        "controlled": False,
     }
     config = manager(client).get(created["id"]).simulation.config
     assert (config.duration_ns, config.seed, config.order_latency_ns, config.bar_interval_ns) == (

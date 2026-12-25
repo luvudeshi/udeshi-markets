@@ -3,10 +3,17 @@
 from fastapi import APIRouter, Response, status
 
 from udeshi_api.configs import market_configs
-from udeshi_api.deps import Sessions
+from udeshi_api.deps import ControlledSimulation, Sessions
 from udeshi_api.errors import ApiError
 from udeshi_api.experiment_schemas import AnalyticsOut
-from udeshi_api.schemas import MarketIn, SimulationCreate, SimulationOut, SpeedIn, StepIn
+from udeshi_api.schemas import (
+    MarketIn,
+    SimulationCreate,
+    SimulationCreatedOut,
+    SimulationOut,
+    SpeedIn,
+    StepIn,
+)
 from udeshi_api.settings import Settings
 from udeshi_markets.agents import PopulationConfig
 from udeshi_markets.simulation import (
@@ -73,11 +80,22 @@ async def list_simulations(sessions: Sessions) -> list[SimulationOut]:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_simulation(body: SimulationCreate, sessions: Sessions) -> SimulationOut:
+async def create_simulation(body: SimulationCreate, sessions: Sessions) -> SimulationCreatedOut:
+    """Creates a simulation and makes it the active one. The response alone carries its
+    ``control_key``."""
     config = _config(body, sessions.settings)
     population, environment = _market(body, config)
-    session = sessions.create(config, body.speed, population=population, environment=environment)
-    return session.describe(active=True)
+    session = sessions.create(
+        config,
+        body.speed,
+        population=population,
+        environment=environment,
+        warmup_ns=seconds(body.warmup_seconds),
+        name=body.name,
+    )
+    return SimulationCreatedOut(
+        **session.describe(active=True).model_dump(), control_key=session.control_key
+    )
 
 
 @router.get("/{simulation_id}")
@@ -87,57 +105,52 @@ async def get_simulation(simulation_id: str, sessions: Sessions) -> SimulationOu
 
 
 @router.delete("/{simulation_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_simulation(simulation_id: str, sessions: Sessions) -> Response:
-    await sessions.delete(simulation_id)
+async def delete_simulation(session: ControlledSimulation, sessions: Sessions) -> Response:
+    await sessions.delete(session.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{simulation_id}/start")
-async def start(simulation_id: str, sessions: Sessions) -> SimulationOut:
-    session = sessions.get(simulation_id)
+async def start(session: ControlledSimulation, sessions: Sessions) -> SimulationOut:
     session.start()
     return session.describe(active=sessions.is_active(session))
 
 
 @router.post("/{simulation_id}/pause")
-async def pause(simulation_id: str, sessions: Sessions) -> SimulationOut:
-    session = sessions.get(simulation_id)
+async def pause(session: ControlledSimulation, sessions: Sessions) -> SimulationOut:
     session.pause()
     return session.describe(active=sessions.is_active(session))
 
 
 @router.post("/{simulation_id}/resume")
-async def resume(simulation_id: str, sessions: Sessions) -> SimulationOut:
-    session = sessions.get(simulation_id)
+async def resume(session: ControlledSimulation, sessions: Sessions) -> SimulationOut:
     session.resume()
     return session.describe(active=sessions.is_active(session))
 
 
 @router.post("/{simulation_id}/stop")
-async def stop(simulation_id: str, sessions: Sessions) -> SimulationOut:
-    session = sessions.get(simulation_id)
+async def stop(session: ControlledSimulation, sessions: Sessions) -> SimulationOut:
     await session.stop()
     return session.describe(active=sessions.is_active(session))
 
 
 @router.post("/{simulation_id}/reset")
-async def reset(simulation_id: str, sessions: Sessions) -> SimulationOut:
-    session = sessions.get(simulation_id)
+async def reset(session: ControlledSimulation, sessions: Sessions) -> SimulationOut:
     await session.reset()
     return session.describe(active=sessions.is_active(session))
 
 
 @router.post("/{simulation_id}/speed")
-async def set_speed(simulation_id: str, body: SpeedIn, sessions: Sessions) -> SimulationOut:
-    session = sessions.get(simulation_id)
+async def set_speed(
+    session: ControlledSimulation, body: SpeedIn, sessions: Sessions
+) -> SimulationOut:
     session.set_speed(body.speed)
     return session.describe(active=sessions.is_active(session))
 
 
 @router.post("/{simulation_id}/step")
-async def step(simulation_id: str, body: StepIn, sessions: Sessions) -> SimulationOut:
-    session = sessions.get(simulation_id)
-    session.step(body.events)
+async def step(session: ControlledSimulation, body: StepIn, sessions: Sessions) -> SimulationOut:
+    await session.step(body.events)
     return session.describe(active=sessions.is_active(session))
 
 

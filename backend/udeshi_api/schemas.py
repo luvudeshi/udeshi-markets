@@ -92,6 +92,9 @@ class MarketIn(_Model):
 
 
 class SimulationCreate(_Model):
+    name: str | None = Field(
+        default=None, max_length=60, description="A label for lists of simulations."
+    )
     instruments: list[InstrumentIn] | None = Field(
         default=None, min_length=1, max_length=50, description="Defaults to the five demo assets."
     )
@@ -100,6 +103,13 @@ class SimulationCreate(_Model):
     order_latency_ms: float = Field(default=0.0, ge=0, le=60_000)
     bar_interval_seconds: float = Field(default=1.0, ge=0.001, le=MAX_DURATION_SECONDS)
     speed: float = Field(default=1.0, gt=0, le=10_000, description="Simulated seconds per second.")
+    warmup_seconds: float = Field(
+        default=0.0,
+        ge=0,
+        le=MAX_DURATION_SECONDS,
+        description="Simulated time to run through first, as fast as the server allows, so that "
+        "the market opens with a history. Must be shorter than ``duration_seconds``.",
+    )
     initial_cash: float = Field(
         default=1_000_000.0, ge=0, le=1e15, description="Starting cash of every participant."
     )
@@ -111,6 +121,12 @@ class SimulationCreate(_Model):
         description="The market environment. Omitted: the defaults if agents are requested, "
         "otherwise none (no fundamental values, nothing exogenous).",
     )
+
+    @model_validator(mode="after")
+    def _warmup_within_duration(self) -> "SimulationCreate":
+        if self.warmup_seconds >= self.duration_seconds:
+            raise ValueError("warmup_seconds must be shorter than duration_seconds")
+        return self
 
 
 class SpeedIn(_Model):
@@ -174,6 +190,32 @@ class SimulationOut(_Model):
     market: MarketIn | None = Field(description="The market environment (None: none).")
     error: str | None = Field(default=None, description="Set if the live runner failed.")
     summary: SimulationSummaryOut
+    name: str | None = Field(description="The label given at creation.")
+    warmup_seconds: float
+    warming: bool = Field(
+        description="True while a running simulation is still in its warm-up. The stream then "
+        "carries its status only, and a snapshot when the market opens."
+    )
+    effective_speed: float | None = Field(
+        description="Simulated seconds per wall-clock second achieved over the last 2 seconds: "
+        "below ``speed`` when the server cannot keep up. None when not running, warming, idle, "
+        "or not measured yet."
+    )
+    idle: bool = Field(
+        description="True while a running simulation stands still because no stream client "
+        "watches it (it continues when one connects)."
+    )
+    viewers: int = Field(description="Connected stream clients.")
+    controlled: bool = Field(
+        description="True if changing this simulation or trading in it needs its control key, "
+        "in the ``X-Control-Key`` header."
+    )
+
+
+class SimulationCreatedOut(SimulationOut):
+    control_key: str = Field(
+        description="The simulation's control key, given to its creator only, and only here."
+    )
 
 
 class LevelOut(_Model):
