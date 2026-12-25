@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AgentOut } from "@/lib/types";
 
-import { DEFAULT_ORDER, nextOrder, sortAgents } from "./sort";
+import { DEFAULT_ORDER, nextOrder, pinned, ranks, sortAgents } from "./sort";
 
 function agent(id: number, pnl: number, sharpe: number | null, trades = 0): AgentOut {
   return {
@@ -52,5 +52,24 @@ describe("nextOrder", () => {
     expect(nextOrder({ key: "pnl", direction: "asc" }, "pnl")).toEqual(DEFAULT_ORDER);
     expect(nextOrder(DEFAULT_ORDER, "trades")).toEqual({ key: "trades", direction: "desc" });
     expect(nextOrder(DEFAULT_ORDER, "id")).toEqual({ key: "id", direction: "asc" });
+  });
+});
+
+describe("the visitor's row", () => {
+  it("stays on top with its own rank, which the environment does not share", () => {
+    const sorted = [
+      { id: 3, strategy: "random" },
+      { id: 9, strategy: "environment" },
+      { id: 7, strategy: "manual" },
+      { id: 1, strategy: "random" },
+    ] as AgentOut[];
+    expect(pinned(sorted).map((agent) => agent.id)).toEqual([7, 3, 9, 1]);
+    expect([...ranks(sorted)]).toEqual([
+      [3, 1],
+      [7, 2],
+      [1, 3],
+    ]);
+    const others = sorted.filter((agent) => agent.strategy !== "manual");
+    expect(pinned(others)).toBe(others);
   });
 });
