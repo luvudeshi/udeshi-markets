@@ -151,17 +151,19 @@ export function PriceChart({ className = "" }: { className?: string }) {
     () => withStreamedNews(newsPoll.data ?? [], streamedNews),
     [newsPoll.data, streamedNews],
   );
+  const firstEvent = events[0]?.time_seconds ?? Infinity;
   const placedNews = useMemo<PlacedNews[]>(() => {
     if (interval === null) return [];
     const placed: PlacedNews[] = [];
     for (const item of allNews) {
-      // A visitor's has its own, labelled mark (below).
-      if (item.symbol !== symbol || item.source === "visitor") continue;
+      // A visitor's has its own, labelled mark (below), unless it is older than the events held.
+      if (item.symbol !== symbol) continue;
+      if (item.source === "visitor" && item.time_seconds >= firstEvent) continue;
       const time = barStartOf(starts, interval, item.time_seconds);
       if (time !== null) placed.push({ time, item });
     }
     return placed;
-  }, [allNews, symbol, starts, interval]);
+  }, [allNews, symbol, starts, interval, firstEvent]);
 
   const placedEvents = useMemo<(EventMark & { description: string })[]>(
     () =>

@@ -188,11 +188,13 @@ export function reduce(state: StreamState, message: StreamMessage): StreamState 
     case "event": {
       const { type, ...event } = message;
       // One held already comes again when its reactions have been measured.
-      const held = state.events.some((other) => other.id === event.id);
-      const events = held
-        ? state.events.map((other) => (other.id === event.id ? event : other))
-        : tail([...state.events, event], EVENTS_KEPT);
-      return { ...state, events };
+      if (state.events.some((other) => other.id === event.id)) {
+        const events = state.events.map((other) => (other.id === event.id ? event : other));
+        return { ...state, events };
+      }
+      // Ids count up: one below the newest is a reaction to an event too old for the snapshot.
+      if (event.id < (state.events.at(-1)?.id ?? 0)) return state;
+      return { ...state, events: tail([...state.events, event], EVENTS_KEPT) };
     }
     case "agents": {
       const changes = new Map(message.agents.map((agent) => [agent.id, agent]));

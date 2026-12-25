@@ -122,7 +122,7 @@ describe("announcement", () => {
     expect(announcement(EVENT, early)).toBeNull();
     expect(announcement(early, minute)).toEqual({
       title: "ACME +2.40% a minute after the headline",
-      detail: "From 100 to 102.4.",
+      detail: "From 100.00 to 102.40.",
     });
     expect(announcement(minute, later)).toBeNull();
     // A fast market can bring them all at once.
@@ -138,7 +138,7 @@ describe("announcement", () => {
       range_percent_during: 1.35,
     };
     expect(announcement(SPELL, { ...SPELL, activity })).toEqual({
-      title: "The volatile spell is over: 1,344 trades, against 682 before it",
+      title: "Volatile spell over: 1,344 trades, against 682 before",
       detail: "Prices ranged over 1.35%, against 0.78%.",
     });
   });

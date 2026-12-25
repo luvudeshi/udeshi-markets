@@ -9,7 +9,7 @@ import { useApi } from "@/lib/api-context";
 import { fmtInt } from "@/lib/format";
 import { useSimulation } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
-import type { EventKind } from "@/lib/types";
+import type { EventKind, SimulationOut } from "@/lib/types";
 
 import { EventCard } from "./EventCard";
 import {
@@ -39,12 +39,18 @@ const SUBMIT: Record<EventKind, string> = {
 };
 
 /** Why nothing can be done to the market now, or a note on what will happen (null: neither). */
-function useReadiness(): { ready: boolean; note: string | null } {
+function useReadiness(simulation: SimulationOut | undefined): {
+  ready: boolean;
+  note: string | null;
+} {
   const state = useTerminal((store) =>
     store.connection === "closed" ? undefined : store.status?.state,
   );
   const warming = useTerminal((store) => store.status?.warming === true);
   if (state === undefined) return { ready: false, note: null };
+  if (simulation?.market === null) {
+    return { ready: false, note: "This one has no agents and no market around it to move." };
+  }
   if (state === "created") return { ready: false, note: "Start the market first." };
   if (warming) return { ready: false, note: "The market is about to open." };
   if (state === "running") return { ready: true, note: null };
@@ -76,7 +82,7 @@ function Composer({ symbol, onSent }: { symbol: string; onSent: (id: number) => 
   const wantsFocus = useNewsView((state) => state.wantsFocus);
   const [form, setForm] = useState<EventForm>(DEFAULT_EVENT);
   const [sending, setSending] = useState(false);
-  const { ready, note } = useReadiness();
+  const { ready, note } = useReadiness(simulation);
   const element = useRef<HTMLFormElement>(null);
   const change = (changes: Partial<EventForm>) => setForm((held) => ({ ...held, ...changes }));
 
@@ -125,6 +131,13 @@ function Composer({ symbol, onSent }: { symbol: string; onSent: (id: number) => 
     <form
       ref={element}
       onSubmit={(event) => void submit(event)}
+      onKeyDown={(event) => {
+        // Enter on what is chosen already has nothing to choose: it sends, as in a text field.
+        const chosen = (event.target as Element).closest("[role=radio][aria-checked=true]");
+        if (event.key !== "Enter" || event.repeat || chosen === null) return;
+        event.preventDefault();
+        event.currentTarget.requestSubmit();
+      }}
       noValidate
       aria-label="Move the market"
       className={`flex flex-col gap-2 border-b border-line p-2.5 ${WIDE}`}
@@ -139,7 +152,7 @@ function Composer({ symbol, onSent }: { symbol: string; onSent: (id: number) => 
       {(kind === "news" || kind === "shock") && (
         <div className="flex gap-2">
           {market}
-          <div className="flex-1" title="Change of the market's value, which agents cannot see">
+          <div className="flex-1" title="Change of what the market is worth, not of its price">
             <Segmented
               options={CHANGES}
               value={form.change}

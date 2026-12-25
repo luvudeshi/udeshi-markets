@@ -4,7 +4,7 @@
  * (docs/simulation-engine.md, "What an event does to the price"); what happened to the market at
  * hand always comes from the backend.
  */
-import { fmtInt, fmtPercent } from "@/lib/format";
+import { fmtInt, fmtNumber, fmtPercent } from "@/lib/format";
 import type { VisitorEvent } from "@/lib/stream/messages";
 import type { EventIn, EventKind, SimulationOut } from "@/lib/types";
 
@@ -97,12 +97,12 @@ export function watchFor(
   simulation: Pick<SimulationOut, "agents" | "market"> | undefined,
 ): string {
   if (kind === "volatility") {
-    return "No direction, just more of everything. In our tests a volatile minute had twice the trades of the minute before it, and a price range 1.7 times as wide.";
+    return "No direction, just more of everything. In our tests a volatile minute typically had twice the trades of the minute before it, and a price range 1.7 times as wide.";
   }
   if (kind === "liquidity") {
     return form.side === "sell"
-      ? "Sells whatever the price. In our tests 200 shares moved it about −0.16% at once, and two minutes later that was gone."
-      : "Buys whatever the price. In our tests 200 shares moved it about +0.19% at once, and two minutes later that was gone.";
+      ? "Sells at any price, for as long as somebody bids. In our tests an order for 200 typically moved the price −0.16% at once, and two minutes later that was gone."
+      : "Buys at any price, for as long as somebody offers. In our tests an order for 200 typically moved the price +0.19% at once, and two minutes later that was gone.";
   }
   if (simulation?.agents?.fundamental_traders === 0) {
     return "Only fundamental traders act on what a market is worth, and this one has none: the dashed line moves, and nothing makes the price follow it.";
@@ -151,6 +151,12 @@ export interface Announcement {
   detail: string;
 }
 
+/** A price with as many decimals as it or the ``other`` beside it needs. */
+function alike(price: number, other: number): string {
+  const places = (value: number) => String(value).split(".")[1]?.length ?? 0;
+  return fmtNumber(price, Math.max(2, places(price), places(other)));
+}
+
 /** What to announce now that ``event`` replaces ``before`` (undefined: it is new). */
 export function announcement(
   before: VisitorEvent | undefined,
@@ -161,7 +167,7 @@ export function announcement(
     const { trades_before, trades_during, range_percent_before, range_percent_during } =
       event.activity;
     return {
-      title: `The volatile spell is over: ${fmtInt(trades_during)} trades, against ${fmtInt(trades_before)} before it`,
+      title: `Volatile spell over: ${fmtInt(trades_during)} trades, against ${fmtInt(trades_before)} before`,
       detail: `Prices ranged over ${range_percent_during.toFixed(2)}%, against ${range_percent_before.toFixed(2)}%.`,
     };
   }
@@ -171,6 +177,6 @@ export function announcement(
   if (reaction === undefined || due(before) !== undefined) return null;
   return {
     title: `${event.symbol} ${fmtPercent(reaction.change_percent)} a minute after ${AFTER[event.kind]}`,
-    detail: `From ${event.price_before} to ${reaction.price}.`,
+    detail: `From ${alike(event.price_before ?? 0, reaction.price)} to ${alike(reaction.price, event.price_before ?? 0)}.`,
   };
 }

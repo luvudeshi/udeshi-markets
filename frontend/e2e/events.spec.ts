@@ -126,6 +126,31 @@ test("a market that cannot be moved says why", async ({ page, request }) => {
   await expect(page.getByTestId("event-card")).toHaveCount(0);
 });
 
+test("a simulation with nobody in it cannot be moved", async ({ page, request }) => {
+  await steppedMarket(request, 1, { speed: 1e-9 });
+  await openTerminal(page);
+  await page.keyboard.press("m");
+  await expect(page.getByTestId("event-watch")).toContainText("no agents and no market");
+  await expect(page.getByTestId("event-submit")).toBeDisabled();
+});
+
+test("two keys publish a headline: N, and Enter on what is chosen", async ({ page, request }) => {
+  await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  await page.keyboard.press("n");
+  await expect(kind(page, "News")).toBeFocused();
+  // On another option Enter chooses it.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(kind(page, "Shock")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("event-card")).toHaveCount(0);
+  await page.keyboard.press("n");
+  await expect(kind(page, "News")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("event-card")).toHaveCount(1);
+  await expect(page.getByTestId("event-card")).toContainText("+3% news");
+});
+
 test("the replay command names this run", async ({ page, request, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const { id } = await openForm(page, request);
