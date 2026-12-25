@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { fmtNumber, fmtSigned } from "../src/lib/format";
 import type { AgentOut, TimeseriesOut, TradeOut } from "../src/lib/types";
+import { API_URL } from "../playwright.config";
 import { getJson, step, steppedMarket } from "./api";
 
 async function openAnalytics(page: Page) {
@@ -137,6 +138,56 @@ test("an agent is watched from its row or its detail", async ({ page, request })
   await page.getByTestId("agent-watch").click();
   await expect(page.getByTestId("agent-drawer")).toBeHidden();
   await expect(chip).toBeVisible();
+});
+
+test("a watched agent's trades stay on the chart and the tape at full speed", async ({
+  page,
+  request,
+}) => {
+  const simulation = await steppedMarket(request, 6_000);
+  const agents = await getJson<AgentOut[]>(request, `/api/agents?simulation_id=${simulation.id}`);
+  const maker = agents.find((agent) => agent.strategy === "market_maker")!;
+  const symbol = maker.symbols[0]!;
+  // Only the first answer has any: from there on, the stream alone has to be enough.
+  let answers = 0;
+  await page.route(/participant_id=/, (route) =>
+    answers++ === 0 ? route.fallback() : route.fulfill({ json: [] }),
+  );
+  await page.goto("/");
+  const row = page.locator(`[data-testid="leaderboard-row"][data-agent-id="${maker.id}"]`);
+  await row.hover();
+  await row.getByTestId("row-watch").click();
+  await page.getByRole("radio", { name: `MM-${maker.id}` }).click();
+  const url = `${API_URL}/api/simulations/${simulation.id}`;
+  await request.post(`${url}/speed`, { data: { speed: 100 } });
+  await request.post(`${url}/resume`);
+  await page.waitForTimeout(4_000); // Many times what the stream's own tape spans.
+  await request.post(`${url}/pause`);
+  const own = await getJson<TradeOut[]>(
+    request,
+    `/api/markets/${symbol}/trades?simulation_id=${simulation.id}&participant_id=${maker.id}&limit=1000`,
+  );
+  await expect(page.getByTestId("watch-chip")).toHaveAttribute("data-trades", String(own.length));
+  await expect(page.getByTestId("tape-row")).toHaveCount(Math.min(100, own.length));
+});
+
+test("a market without analytics says so, and is not asked again", async ({ page, request }) => {
+  await request.post(`${API_URL}/api/simulations`, {
+    data: {
+      instruments: [{ symbol: "SOLO", tick_size: 0.01, reference_price: 100 }],
+      duration_seconds: 600,
+    },
+  });
+  let asked = 0;
+  page.on("request", (sent) => {
+    if (sent.url().includes("/timeseries")) asked += 1;
+  });
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Analytics" }).click();
+  await expect(page.getByTestId("standings")).toContainText("nothing to analyse");
+  const before = asked;
+  await page.waitForTimeout(6_000);
+  expect(asked).toBe(before);
 });
 
 test.describe("on a phone", () => {

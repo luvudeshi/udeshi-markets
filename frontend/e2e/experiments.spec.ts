@@ -193,6 +193,48 @@ test("a question is asked in one click and answered in words", async ({ page, re
   await expect(card.getByTestId("question-answer")).toContainText("Yes");
 });
 
+test("a question just asked cannot be asked twice, and stays in view", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/experiments");
+  const card = page.getByTestId("question").filter({ hasText: "Does a slower connection" });
+  await expect(card).toHaveAttribute("data-status", "unasked");
+  // The list is slow to notice: the card knows all the same.
+  await page.route("**/api/experiments", async (route) => {
+    if (route.request().method() === "GET") await new Promise((done) => setTimeout(done, 1_500));
+    await route.fallback();
+  });
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === "POST" && response.ok(),
+  );
+  await card.getByRole("button", { name: /^Run it/ }).click();
+  const { id } = (await (await answered).json()) as ExperimentOut;
+  await expect(card.getByRole("button", { name: /^Run it/ })).toHaveCount(0, { timeout: 500 });
+  await expect(page.getByTestId("experiment-detail")).toHaveAttribute("data-id", id);
+  await request.delete(`${API_URL}/api/experiments/${id}`);
+});
+
+test("another visitor's experiment does not replace the one being read", async ({
+  page,
+  request,
+}) => {
+  const create = async (name: string) => {
+    const response = await request.post(`${API_URL}/api/experiments`, {
+      data: { name, runs: 1, duration_seconds: 5 },
+    });
+    return ((await response.json()) as ExperimentOut).id;
+  };
+  const mine = await create("mine");
+  await page.goto("/experiments");
+  const detail = page.getByTestId("experiment-detail");
+  await expect(detail).toHaveAttribute("data-id", mine);
+  const theirs = await create("theirs");
+  await expect(page.getByTestId("experiment-list")).toContainText("theirs");
+  await expect(detail).toHaveAttribute("data-id", mine);
+  for (const id of [mine, theirs]) await request.delete(`${API_URL}/api/experiments/${id}`);
+});
+
 test("a refused question says why", async ({ page }) => {
   await page.route("**/api/experiments", async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
