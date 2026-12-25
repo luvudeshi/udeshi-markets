@@ -175,7 +175,8 @@ export function Leaderboard({ className = "" }: { className?: string }) {
                     simulationId !== null && setOpen({ simulationId, agentId: agent.id })
                   }
                   onKeyDown={(event) => onKey(event, agent.id)}
-                  className={`h-(--row-tap) cursor-pointer border-b border-line/40 hover:bg-hover ${
+                  // Clear of the sticky header when the arrow keys scroll it into view.
+                  className={`h-(--row-tap) scroll-mt-6 cursor-pointer touch:scroll-mt-11 border-b border-line/40 hover:bg-hover ${
                     you ? "bg-raised shadow-[inset_2px_0_0_var(--color-accent)]" : ""
                   }`}
                 >

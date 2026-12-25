@@ -36,7 +36,8 @@ export function Panel({
         {actions !== undefined && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </header>
       <div
-        className={`min-h-0 flex-1 overflow-auto overscroll-contain ${bodyClassName}`}
+        // Where the page can scroll (a short phone), a swipe the panel cannot use goes on to it.
+        className={`min-h-0 flex-1 overflow-auto lg:overscroll-contain ${bodyClassName}`}
         {...(scrollLabel !== undefined && {
           tabIndex: 0,
           role: "region",

@@ -28,7 +28,7 @@ export function ConnectionStatus() {
       role="status"
     >
       <span className={`size-1.5 rounded-full ${look.dot}`} aria-hidden="true" />
-      <span className="max-sm:sr-only">{look.label}</span>
+      <span className="max-lg:sr-only">{look.label}</span>
     </div>
   );
 }

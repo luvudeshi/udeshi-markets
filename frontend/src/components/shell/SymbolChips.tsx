@@ -31,7 +31,7 @@ function Chip({
       onClick={() => useTerminal.getState().selectSymbol(symbol)}
       {...props}
       className={`flex min-w-26 flex-1 flex-col justify-center border-b-2 px-3 text-left ${
-        selected ? "border-accent bg-raised" : "border-transparent"
+        selected ? "border-b-accent bg-raised" : "border-b-transparent"
       }`}
     >
       <span className="flex w-full items-baseline justify-between gap-2">

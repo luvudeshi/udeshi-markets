@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Empty, Panel } from "@/components/ui/Panel";
 import { SkeletonRows } from "@/components/ui/Skeleton";
+import { useArrival } from "@/components/ui/useFlash";
 import { fmtPercent, fmtSigned, fmtSimTime } from "@/lib/format";
 import { useTerminal } from "@/lib/stream/store";
 import type { NewsOut } from "@/lib/types";
@@ -59,50 +60,58 @@ export function NewsFeed({ className = "" }: { className?: string }) {
         )
       ) : (
         <ol aria-label="News">
-          {items.map((item) => {
-            const sentiment = SENTIMENT[item.sentiment];
-            const emphasised = item.symbol === selected;
-            return (
-              <li
-                key={`${item.time_seconds}-${item.symbol}-${item.headline}`}
-                data-testid="news-item"
-                data-symbol={item.symbol}
-                data-emphasised={emphasised}
-                className={`border-b border-line/60 px-2.5 py-1.5 ${
-                  item.time_seconds > known ? "animate-arrive" : ""
-                } ${emphasised ? "bg-raised" : ""}`}
-              >
-                <div className="flex items-baseline gap-2 text-2xs">
-                  <span className="num text-muted">{fmtSimTime(item.time_seconds)}</span>
-                  <span className={`font-medium ${emphasised ? "text-text" : "text-muted"}`}>
-                    {item.symbol}
-                  </span>
-                  <span
-                    className={sentiment.className}
-                    title={sentiment.label}
-                    aria-label={sentiment.label}
-                  >
-                    {sentiment.mark}
-                  </span>
-                  <span
-                    className={`num ml-auto ${sentiment.className}`}
-                    title={`Change in the fundamental value (log impact ${fmtSigned(item.impact, 4)})`}
-                  >
-                    {fmtPercent(item.change_percent)}
-                  </span>
-                </div>
-                <p
-                  className={`mt-0.5 text-data leading-snug ${
-                    emphasised ? "text-text" : "text-muted"
-                  }`}
-                >
-                  {item.headline}
-                </p>
-              </li>
-            );
-          })}
+          {items.map((item) => (
+            <Item
+              key={`${item.time_seconds}-${item.symbol}-${item.headline}`}
+              item={item}
+              emphasised={item.symbol === selected}
+              arrived={item.time_seconds > known}
+            />
+          ))}
         </ol>
       )}
     </Panel>
+  );
+}
+
+/** One item. It is marked as it arrives. */
+function Item({
+  item,
+  emphasised,
+  arrived,
+}: {
+  item: NewsOut;
+  emphasised: boolean;
+  arrived: boolean;
+}) {
+  const sentiment = SENTIMENT[item.sentiment];
+  const element = useArrival<HTMLLIElement>(arrived);
+  return (
+    <li
+      ref={element}
+      data-testid="news-item"
+      data-symbol={item.symbol}
+      data-emphasised={emphasised}
+      className={`border-b border-line/60 px-2.5 py-1.5 ${emphasised ? "bg-raised" : ""}`}
+    >
+      <div className="flex items-baseline gap-2 text-2xs">
+        <span className="num text-muted">{fmtSimTime(item.time_seconds)}</span>
+        <span className={`font-medium ${emphasised ? "text-text" : "text-muted"}`}>
+          {item.symbol}
+        </span>
+        <span className={sentiment.className} title={sentiment.label} aria-label={sentiment.label}>
+          {sentiment.mark}
+        </span>
+        <span
+          className={`num ml-auto ${sentiment.className}`}
+          title={`Change in the fundamental value (log impact ${fmtSigned(item.impact, 4)})`}
+        >
+          {fmtPercent(item.change_percent)}
+        </span>
+      </div>
+      <p className={`mt-0.5 text-data leading-snug ${emphasised ? "text-text" : "text-muted"}`}>
+        {item.headline}
+      </p>
+    </li>
   );
 }

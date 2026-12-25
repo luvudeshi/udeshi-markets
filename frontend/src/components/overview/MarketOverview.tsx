@@ -140,7 +140,11 @@ export function MarketOverview({ className = "" }: { className?: string }) {
         className="grid shrink-0 grid-cols-3 border-t border-line text-data"
         aria-label="Market totals"
       >
-        <Stat label="Agents" value={fmtInt(activeAgents)} testId="stat-agents" />
+        <Stat
+          label="Agents"
+          value={fmtInt(symbols.length === 0 ? null : activeAgents)}
+          testId="stat-agents"
+        />
         <Stat label="Trades" value={fmtCompact(summary?.trades)} testId="stat-trades" />
         <Stat label="Volume" value={fmtCompact(summary?.volume)} testId="stat-volume" />
       </footer>
@@ -190,7 +194,7 @@ function MarketRow({
           onSelect();
         }
       }}
-      className={`h-(--row-tap) cursor-pointer border-b border-line/60 transition-colors ${
+      className={`h-(--row-tap) scroll-mt-6 cursor-pointer border-b border-line/60 transition-colors ${
         selected ? "bg-raised shadow-[inset_2px_0_0_var(--color-accent)]" : "hover:bg-hover"
       }`}
     >

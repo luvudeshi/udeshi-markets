@@ -12,6 +12,13 @@ type Tone = "direction" | "neutral";
 /** A cell flashes at most this often, however fast its value changes. */
 const MIN_GAP_MS = 250;
 const FLASH_MS: Record<Tone, number> = { direction: 450, neutral: 250 };
+const ARRIVAL_MS = 4_000;
+
+/** Whether to animate now: not at speeds where everything changes at once, nor for a reader who
+ * asks for less motion. */
+function mayMove(): boolean {
+  return !prefersReducedMotion() && (useTerminal.getState().status?.speed ?? 0) <= CALM_ABOVE_SPEED;
+}
 
 /** The colour a change flashes in: up, down, or neither. Null when there is nothing to show
  * (no change, or a value that appeared or went away). */
@@ -37,21 +44,66 @@ export function useFlash<T extends HTMLElement>(
   const element = useRef<T>(null);
   const previous = useRef<Shown>(value);
   const flashedAt = useRef(-Infinity);
+  const color = useRef<string | null>(null);
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    const color = flashColor(previous.current, value, tone);
-    previous.current = value;
-    if (color === null || element.current === null) return;
-    const now = performance.now();
-    if (now - flashedAt.current < MIN_GAP_MS || prefersReducedMotion()) return;
-    if ((useTerminal.getState().status?.speed ?? 0) > CALM_ABOVE_SPEED) return;
-    flashedAt.current = now;
-    element.current.animate([{ backgroundColor: color }, { backgroundColor: "transparent" }], {
-      duration: FLASH_MS[tone],
-      easing: "ease-out",
-    });
+    const changed = flashColor(previous.current, value, tone);
+    // Through an empty side (null) the last price is remembered, as useDirection does.
+    if (value !== null && value !== undefined) previous.current = value;
+    if (changed === null) return;
+    color.current = changed;
+    if (waiting.current !== undefined) return;
+    const flash = () => {
+      waiting.current = undefined;
+      if (color.current === null || element.current === null || !mayMove()) return;
+      flashedAt.current = performance.now();
+      element.current.animate(
+        [{ backgroundColor: color.current }, { backgroundColor: "transparent" }],
+        { duration: FLASH_MS[tone], easing: "ease-out" },
+      );
+    };
+    // A change too soon after a flash waits its turn, and the last one wins: dropping it would
+    // leave the colour of an older move on a price that has since gone the other way.
+    const wait = flashedAt.current + MIN_GAP_MS - performance.now();
+    if (wait <= 0) flash();
+    else waiting.current = setTimeout(flash, wait);
   }, [value, tone]);
 
+  useEffect(
+    () => () => {
+      clearTimeout(waiting.current);
+      waiting.current = undefined;
+    },
+    [],
+  );
+
+  return element;
+}
+
+/**
+ * Marks an element that has just arrived (a news item) with an amber edge that fades over four
+ * seconds: once, when it is first on screen. A CSS animation would play again each time the
+ * panel around it comes back to the front.
+ */
+export function useArrival<T extends HTMLElement>(arrived: boolean): RefObject<T | null> {
+  const element = useRef<T>(null);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (seen.current) return;
+    seen.current = true;
+    if (!arrived || !mayMove()) return;
+    element.current?.animate(
+      [
+        {
+          backgroundColor: "rgb(226 166 64 / 0.14)",
+          boxShadow: "inset 2px 0 0 rgb(226 166 64)",
+        },
+        {},
+      ],
+      { duration: ARRIVAL_MS, easing: "ease-out" },
+    );
+  }, [arrived]);
   return element;
 }
 

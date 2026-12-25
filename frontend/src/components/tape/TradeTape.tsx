@@ -84,7 +84,7 @@ export function TradeTape() {
       </div>
       {/* Focusable, so that the keyboard can scroll it. */}
       <div
-        className="min-h-0 flex-1 overflow-auto overscroll-contain"
+        className="min-h-0 flex-1 overflow-auto lg:overscroll-contain"
         tabIndex={0}
         role="region"
         aria-label="Executions"

@@ -26,8 +26,8 @@ allows `http://localhost:3000` and `http://127.0.0.1:3000`).
 
 ### Layouts
 
-The terminal always fits the window, and each panel scrolls on its own; there is no page scroll
-to get caught in. What is in view depends on the width:
+The terminal fits the window, and each panel scrolls on its own. Only a window too short for it
+(a small phone, or one on its side) scrolls as a page, from wherever the finger is. What is in view depends on the width:
 
 | Width | Layout |
 | --- | --- |
@@ -177,7 +177,8 @@ at a time: they share one backend, and the terminal opens the most recent simula
 * **Motion says what changed.** A price flashes green or red as it moves, a size flashes grey,
   depth bars slide to their new length, a new trade fades in, and a news item that arrives while
   you watch keeps an amber edge for 4 s. `useFlash` (`components/ui/useFlash.ts`) runs outside
-  React, at most once per 250 ms per cell. All of it stops above 20x speed and when the system
+  React, at most once per 250 ms per cell; of the changes in between, the last is shown when its
+  turn comes, so the colour never contradicts the arrow beside it. All of it stops above 20x speed and when the system
   asks for reduced motion.
 * **Loading holds its place.** Every control in the bar has its slot before the first answer,
   and panels show rows of the final height until the snapshot arrives.
@@ -195,8 +196,9 @@ at a time: they share one backend, and the terminal opens the most recent simula
 
 | | |
 | --- | --- |
-| `toast({ title, tone, detail? })` | A short message over the page, from anywhere. Tones: `info`, `success`, `warning`, `error` (announced at once). Hovering keeps it. |
+| `toast({ title, tone, detail? })` | A short message over the page, from anywhere. Tones: `info`, `success`, `warning`, `error` (announced at once). Hovering keeps it. It is drawn above an open menu or dialog. |
 | `useFlash(value, tone?)` | A ref that flashes its element when the value changes. |
+| `useArrival(arrived)` | A ref that marks its element once, the first time it is on screen. |
 | `useDirection(value)` | Which way a value last moved. |
 | `useRoving({ keys, current, orientation, onMove })` | Arrow-key focus for a group. |
 | `SkeletonRows` | Placeholder rows of a given height. |
@@ -204,18 +206,21 @@ at a time: they share one backend, and the terminal opens the most recent simula
 ### Loading, measured
 
 Production builds before and after the redesign, on an emulated slow 4G link (1.6 Mbit/s, 150 ms)
-with a 4x slower CPU, headless Chromium, a local API, the median of five loads, run twice:
+with a 4x slower CPU, headless Chromium, a local API and a market running at 1x speed, the
+median of five loads, run at least twice:
 
 | 1440 x 900 | Before | After |
 | --- | --- | --- |
-| First contentful paint | 604–616 ms | 704 ms |
-| Order book on screen | 3.6 s | 3.7 s |
-| Layout shift (CLS), first 3 s of live data included | 0.073–0.149 | 0.066–0.069 |
+| First contentful paint | 604–616 ms | 700–704 ms |
+| Order book on screen | 3.6 s | 3.6–3.7 s |
+| Layout shift (CLS), first 3 s of live data included | 0.073–0.149 | 0.065–0.072 |
 | JavaScript, compressed | 223 KB | 229 KB |
 | Fonts | 113 KB | 78 KB |
 
-Preloading the fonts costs the first paint about 0.1 s and saves the later swap. What shift is
-left comes from the book and the tape moving with the market, not from the page loading.
+The fonts are now preloaded, which saves the later swap and is probably why the first paint is
+about 0.1 s later (the cause was not isolated). What shift is left comes from the
+book and the tape moving with the market, not from the page loading, so it grows with the speed:
+0.55 at 5x with 51 agents.
 
 ## Limitations
 

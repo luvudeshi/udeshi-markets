@@ -34,6 +34,7 @@ function Item({
   hint?: string;
   danger?: boolean;
   disabled?: boolean;
+  "aria-disabled"?: boolean;
   onClick: () => void;
   "data-testid"?: string;
 }) {
@@ -127,7 +128,7 @@ export function SimulationMenu({
         popover="auto"
         role="dialog"
         aria-label="Simulation"
-        className="fixed inset-auto top-12 right-2 m-0 w-80 flex-col border border-line-strong bg-panel p-0 text-text shadow-[0_12px_32px_rgb(0_0_0/0.6)] backdrop:bg-transparent open:flex max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-full max-md:max-w-none max-md:pb-[env(safe-area-inset-bottom)] max-md:backdrop:bg-black/60"
+        className="fixed inset-auto top-12 right-2 md:touch:top-14 m-0 w-80 flex-col border border-line-strong bg-panel p-0 text-text shadow-[0_12px_32px_rgb(0_0_0/0.6)] backdrop:bg-transparent open:flex max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-full max-md:max-w-none max-md:pb-[env(safe-area-inset-bottom)] max-md:backdrop:bg-black/60"
       >
         <div className="flex flex-col gap-1 px-3 pt-2.5 pb-3">
           <label htmlFor="sim-picker" className="label-caps">
@@ -175,7 +176,7 @@ export function SimulationMenu({
           {phone && state === "paused" && (
             <Item
               data-testid="sim-step"
-              disabled={busy}
+              aria-disabled={busy}
               hint={ACTION_TITLES.step}
               onClick={() => act("step")}
             >

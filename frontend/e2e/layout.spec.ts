@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-import { createSimulation, lifecycle, SMALL_MARKET, step, steppedMarket } from "./api";
+import { createSimulation, lifecycle, openMenu, SMALL_MARKET, step, steppedMarket } from "./api";
 
 const AXE = "node_modules/axe-core/axe.min.js";
 
@@ -88,6 +88,26 @@ test.describe("on a phone", () => {
     ]);
   });
 
+  test("a short screen scrolls from wherever the finger is", async ({ page, request }) => {
+    await page.setViewportSize({ width: 375, height: 553 }); // An iPhone SE, in Safari.
+    await steppedMarket(request, 8_000);
+    await openTerminal(page);
+    await expect(page.getByTestId("book-bid-row").first()).toBeAttached();
+    const main = page.locator("main");
+    const session = await page.context().newCDPSession(page);
+    for (const id of ["chart", "orderbook"]) {
+      await main.evaluate((element) => (element.scrollTop = 0));
+      const box = (await page.getByTestId(id).boundingBox())!;
+      await session.send("Input.synthesizeScrollGesture", {
+        x: 150,
+        y: box.y + (id === "chart" ? box.height / 2 : 30),
+        yDistance: -60,
+        gestureSourceType: "touch",
+      });
+      await expect.poll(() => main.evaluate((element) => element.scrollTop), id).toBeGreaterThan(0);
+    }
+  });
+
   test("a chip selects a market, and the menu holds the rest", async ({ page, request }) => {
     const simulation = await steppedMarket(request, 8_000);
     await openTerminal(page);
@@ -104,6 +124,25 @@ test.describe("on a phone", () => {
     await page.getByTestId("new-simulation").tap();
     await expect(page.getByTestId("new-simulation-dialog")).toBeVisible();
     await expect(page.getByTestId("sim-picker")).toBeHidden();
+  });
+});
+
+test.describe("on a tablet", () => {
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
+
+  test("the bar fits with finger-sized controls", async ({ page, request }) => {
+    await steppedMarket(request, 8_000);
+    await openTerminal(page);
+    expect(await smallTargets(page, 44)).toEqual([]);
+    // A phone or tablet widens the page to hold what sticks out, and then pans it.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768);
+    await expect(page.getByTestId("sim-menu")).toBeInViewport({ ratio: 1 });
+    // With the stream lost, the bar has a warning to hold as well.
+    await page.evaluate(() => {
+      document.querySelector("[data-testid=connection]")!.className =
+        "flex shrink-0 items-center gap-1.5";
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768);
   });
 });
 
@@ -183,6 +222,46 @@ test("arrow keys move inside a group, and Enter acts", async ({ page, request })
   await expect(page.locator('[data-testid="market-row"][tabindex="0"]')).toHaveCount(1);
 });
 
+test("a row reached with the arrow keys is not under the table's header", async ({
+  page,
+  request,
+}) => {
+  await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const rows = page.getByTestId("leaderboard-row");
+  await rows.first().focus();
+  await page.keyboard.press("End");
+  await expect(rows.last()).toBeFocused();
+  for (let i = 0; i < 8; i += 1) await page.keyboard.press("ArrowUp");
+  const [row, header] = await page.evaluate(() => [
+    document.activeElement!.getBoundingClientRect().top,
+    document.querySelector("[data-testid=leaderboard] th")!.getBoundingClientRect().bottom,
+  ]);
+  expect(row).toBeGreaterThanOrEqual(header! - 1);
+});
+
+test("stepping with the keyboard keeps the focus on the button", async ({ page, request }) => {
+  await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  // Slow enough for the browser to take the focus from a button disabled meanwhile.
+  let steps = 0;
+  await page.route("**/step", async (route) => {
+    steps += 1;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.continue();
+  });
+  const button = page.getByTestId("sim-step");
+  await expect(button).toBeEnabled();
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter"); // Ignored: one at a time.
+  await expect(button).toHaveAttribute("aria-disabled", "false");
+  await expect(button).toBeFocused();
+  expect(steps).toBe(1);
+});
+
 test("closing an agent's detail returns the focus to its row", async ({ page, request }) => {
   await steppedMarket(request, 8_000);
   await openTerminal(page);
@@ -206,6 +285,64 @@ test("the ticket keeps its draft behind the tape", async ({ page, request }) => 
   await expect(page.getByTestId("order-ticket")).toBeHidden();
   await page.getByRole("tab", { name: "Order entry" }).click();
   await expect(page.getByTestId("order-ticket").getByLabel("Price")).toHaveValue("98.5");
+  // Nor does a window dragged to a large monitor, where the tape has its own column, lose it.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(page.getByTestId("trade-tape")).toBeVisible();
+  await expect(page.getByTestId("order-ticket").getByLabel("Price")).toHaveValue("98.5");
+});
+
+test("the book shows whole rows only", async ({ page, request }) => {
+  await steppedMarket(request, 8_000, { ...SMALL_MARKET, agents: { market_makers: 15 } });
+  await openTerminal(page);
+  await expect(page.getByTestId("book-ask-row").first()).toBeAttached();
+  await expect(page.getByTestId("book-bid-row").first()).toBeAttached();
+  for (const height of [700, 733, 761]) {
+    await page.setViewportSize({ width: 1280, height });
+    const shown = await page.evaluate(() =>
+      ["Asks", "Bids"].map((side) => {
+        const box = document.querySelector(`[aria-label="${side}"]`)!;
+        const visible = box.firstElementChild!.getBoundingClientRect().height;
+        const row = box.querySelector("[data-price]")!.getBoundingClientRect().height;
+        return { cut: Math.abs(visible / row - Math.round(visible / row)) > 0.05, visible };
+      }),
+    );
+    for (const side of shown) {
+      expect(side.cut).toBe(false);
+      expect(side.visible).toBeGreaterThan(0);
+    }
+  }
+});
+
+test("a flash never contradicts the arrow beside it", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    const seen = window as unknown as { colors: string[] };
+    seen.colors = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if ((this as HTMLElement).dataset.testid === "book-mid") {
+        seen.colors.push(String((frames as Keyframe[])[0]!.backgroundColor));
+      }
+      return animate.call(this, frames, options);
+    };
+  });
+  const simulation = await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  const mid = page.getByTestId("book-mid");
+  await expect(mid).toBeVisible();
+  for (let burst = 0; burst < 6; burst += 1) {
+    // Several moves within one flash's quarter of a second.
+    for (let i = 0; i < 4; i += 1) await step(request, simulation.id, 60);
+    await page.waitForTimeout(600);
+    const [flash, arrow] = await page.evaluate(() => [
+      (window as unknown as { colors: string[] }).colors.at(-1),
+      document.querySelector("[data-testid=book-mid] + svg")!.getAttribute("class"),
+    ]);
+    if (flash === undefined) continue; // The mid has not moved yet.
+    expect(arrow, `burst ${burst}`).toContain(flash.includes("47 185 138") ? "text-bid" : "ask");
+  }
+  expect(
+    await page.evaluate(() => (window as unknown as { colors: string[] }).colors.length),
+  ).toBeGreaterThan(2);
 });
 
 test("a changed price flashes, unless less motion is asked for", async ({ page, request }) => {
@@ -233,6 +370,49 @@ test("a changed price flashes, unless less motion is asked for", async ({ page, 
   await expect(page.getByTestId("sim-clock")).not.toHaveText(clock ?? "");
   await page.waitForTimeout(500);
   expect(await flashes()).toBe(before);
+});
+
+test("news is marked as it arrives, once", async ({ page, request }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.addInitScript(() => {
+    const counted = window as unknown as { arrivals: number };
+    counted.arrivals = 0;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if ((this as HTMLElement).dataset.testid === "news-item") counted.arrivals += 1;
+      return animate.apply(this, args);
+    };
+  });
+  const arrivals = () => page.evaluate(() => (window as unknown as { arrivals: number }).arrivals);
+  const simulation = await steppedMarket(request, 4_000, {
+    ...SMALL_MARKET,
+    market: { news_per_hour: 120 },
+  });
+  await openTerminal(page);
+  await page.getByRole("tab", { name: "News" }).click();
+  await expect(page.getByTestId("news-item").first()).toBeVisible();
+  const before = await page.getByTestId("news-item").count();
+  expect(await arrivals()).toBe(0); // It was there already.
+  await step(request, simulation.id, 4_000);
+  await expect.poll(arrivals).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  const marked = await arrivals();
+  expect(marked).toBe((await page.getByTestId("news-item").count()) - before);
+
+  await page.getByRole("tab", { name: "Markets" }).click();
+  await expect(page.getByTestId("news")).toBeHidden();
+  await page.getByRole("tab", { name: "News" }).click();
+  await expect(page.getByTestId("news-item").first()).toBeVisible();
+  expect(await arrivals()).toBe(marked);
+  // Nothing in CSS replays either.
+  expect(
+    await page
+      .getByTestId("news-item")
+      .evaluateAll((items) =>
+        items.filter((item) => getComputedStyle(item).animationName !== "none"),
+      )
+      .then((animated) => animated.length),
+  ).toBe(0);
 });
 
 test("a finished run says so, with its result", async ({ page, request }) => {
@@ -264,6 +444,32 @@ test("a refused action is reported in a toast that can be dismissed", async ({ p
   await expect(toast).toHaveAttribute("role", "alert");
   await toast.getByRole("button", { name: "Dismiss" }).click();
   await expect(toast).toHaveCount(0);
+});
+
+test("a toast shows above the open menu", async ({ page, request }) => {
+  const simulation = await steppedMarket(request, 8_000);
+  await openTerminal(page);
+  await page.route(`**/api/simulations/${simulation.id}`, (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "invalid_state", message: "not now" } }),
+        })
+      : route.continue(),
+  );
+  await openMenu(page);
+  await page.getByTestId("sim-delete").click();
+  await page.getByTestId("sim-delete").click();
+  const toast = page.getByTestId("toast");
+  await expect(toast).toBeVisible();
+  await expect(page.getByTestId("sim-picker")).toBeVisible(); // The menu is still open.
+  expect(
+    await toast.evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }),
+  ).toBe(true);
 });
 
 test("the pages pass axe's WCAG A and AA rules", async ({ page, request }) => {

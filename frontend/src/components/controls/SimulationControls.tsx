@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { ConnectionStatus } from "@/components/shell/ConnectionStatus";
@@ -59,16 +59,21 @@ function currentStatus(state: TerminalStore) {
   return state.status !== null && state.status.id === state.simulationId ? state.status : null;
 }
 
-/** Runs one request at a time; failures go to a toast. */
+/** Runs one request at a time (another meanwhile is ignored); failures go to a toast. Controls
+ * are marked aria-disabled while it runs, not disabled: that would take the keyboard's focus. */
 function useAction(): [boolean, Run] {
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const run: Run = async (work) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     try {
       await work();
     } catch (error) {
       useControls.getState().notify(error);
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
@@ -177,9 +182,8 @@ export function SimulationControls() {
       <Segmented
         options={SPEEDS}
         value={speed ?? 1}
-        // Not disabled while a request runs: that would take the keyboard's focus away.
         onChange={(value) => {
-          if (simulationId !== null && !busy) void run(() => api.setSpeed(simulationId, value));
+          if (simulationId !== null) void run(() => api.setSpeed(simulationId, value));
         }}
         label="Speed"
         format={fmtSpeed}
@@ -194,7 +198,8 @@ export function SimulationControls() {
         <Button
           tone={state === undefined || state === "running" ? "default" : "primary"}
           data-testid={`sim-${main.action}`}
-          disabled={busy || state === undefined}
+          disabled={state === undefined}
+          aria-disabled={busy}
           title={ACTION_TITLES[main.action]}
           onClick={() => act(main.action)}
           className={`w-[84px] ${PHONE_BUTTON}`}
@@ -205,7 +210,8 @@ export function SimulationControls() {
         {!phone && (
           <Button
             data-testid="sim-step"
-            disabled={busy || state !== "paused"}
+            disabled={state !== "paused"}
+            aria-disabled={busy}
             title={state === "paused" ? ACTION_TITLES.step : "Pause to go step by step"}
             onClick={() => act("step")}
             className="max-md:hidden"
@@ -249,7 +255,9 @@ export function SimulationControls() {
             onClick={() => useControls.getState().openDialog()}
             className="max-md:hidden"
           >
-            New simulation
+            <span>
+              New<span className="max-lg:sr-only"> simulation</span>
+            </span>
           </Button>
         )}
         <SimulationMenu

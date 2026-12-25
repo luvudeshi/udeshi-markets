@@ -146,7 +146,7 @@ export function Tabs<T extends string>({
           aria-controls={controls}
           onClick={() => onChange(tab.id)}
           {...roving.item(tab.id)}
-          className={`panel-title -mb-px border-b-2 transition-colors touch:px-1 ${
+          className={`panel-title -mb-px border-b-2 transition-colors touch:min-w-11 touch:px-1 ${
             tab.id === value ? "border-accent" : "border-transparent text-muted hover:text-text"
           }`}
         >

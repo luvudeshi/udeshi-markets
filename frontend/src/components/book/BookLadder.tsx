@@ -9,7 +9,9 @@ type Side = "bid" | "ask";
 const COLUMNS = "grid grid-cols-[1.15fr_1fr_0.55fr_1fr] items-center gap-x-2 px-2.5";
 
 /** The stream's 15 levels: a side takes no more height than they fill. */
-const SIDE_MAX = "max-h-[calc(15*var(--row))]";
+const SIDE = "flex min-h-0 flex-1 flex-col [container-type:size] max-h-[calc(15*var(--row))]";
+/** Inside it, as many rows as fit whole. */
+const ROWS = "flex flex-col overflow-hidden max-h-[round(down,100cqh,var(--row))]";
 
 /** The deepest cumulative quantity on either side: the full width of a depth bar. */
 export function deepestLevel(book: OrderBookOut): number {
@@ -143,44 +145,40 @@ export function BookLadder({ book, decimals }: { book: OrderBookOut; decimals: n
         <span className="text-right">Ord</span>
         <span className="text-right">Total</span>
       </div>
-      <div
-        className={`flex min-h-0 flex-1 flex-col justify-end overflow-hidden ${SIDE_MAX}`}
-        role="group"
-        aria-label="Asks"
-      >
-        {asks.length === 0 ? (
-          <NoLevels>No asks</NoLevels>
-        ) : (
-          asks.map((level) => (
-            <LevelRow
-              key={level.price_ticks}
-              level={level}
-              side="ask"
-              decimals={decimals}
-              deepest={deepest}
-            />
-          ))
-        )}
+      <div className={`justify-end overflow-hidden ${SIDE}`} role="group" aria-label="Asks">
+        <div className={`justify-end ${ROWS}`}>
+          {asks.length === 0 ? (
+            <NoLevels>No asks</NoLevels>
+          ) : (
+            asks.map((level) => (
+              <LevelRow
+                key={level.price_ticks}
+                level={level}
+                side="ask"
+                decimals={decimals}
+                deepest={deepest}
+              />
+            ))
+          )}
+        </div>
       </div>
       <Inside book={book} decimals={decimals} />
-      <div
-        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${SIDE_MAX}`}
-        role="group"
-        aria-label="Bids"
-      >
-        {book.bids.length === 0 ? (
-          <NoLevels>No bids</NoLevels>
-        ) : (
-          book.bids.map((level) => (
-            <LevelRow
-              key={level.price_ticks}
-              level={level}
-              side="bid"
-              decimals={decimals}
-              deepest={deepest}
-            />
-          ))
-        )}
+      <div className={`overflow-hidden ${SIDE}`} role="group" aria-label="Bids">
+        <div className={ROWS}>
+          {book.bids.length === 0 ? (
+            <NoLevels>No bids</NoLevels>
+          ) : (
+            book.bids.map((level) => (
+              <LevelRow
+                key={level.price_ticks}
+                level={level}
+                side="bid"
+                decimals={decimals}
+                deepest={deepest}
+              />
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

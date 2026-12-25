@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
 export type ToastTone = "info" | "success" | "warning" | "error";
@@ -58,7 +58,8 @@ function ToastCard({ item }: { item: ToastItem }) {
   const lines = item.detail === undefined ? [] : [item.detail].flat();
   return (
     <div
-      role={item.tone === "error" ? "alert" : "status"}
+      // The others are announced by the region around them, when the reader pauses.
+      role={item.tone === "error" ? "alert" : undefined}
       data-testid="toast"
       data-tone={item.tone}
       onPointerEnter={() => setHeld(true)}
@@ -87,12 +88,26 @@ function ToastCard({ item }: { item: ToastItem }) {
   );
 }
 
-/** Where toasts appear: under the top bar, on the right. Mounted once, in the root layout. */
+/** Where toasts appear: under the top bar, on the right. Mounted once, in the root layout. It is
+ * a popover, because the menu and the dialogs are drawn above everything that is not, and it is
+ * always there, because a screen reader announces what is added to a region it knows. */
 export function Toaster() {
   const items = useToasts((state) => state.items);
-  if (items.length === 0) return null;
+  const newest = items.at(-1)?.id;
+  const region = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Shown again for each new toast, which puts it above whatever was opened since.
+    const element = region.current;
+    if (element?.matches(":popover-open")) element.hidePopover();
+    element?.showPopover();
+  }, [newest]);
   return (
-    <div className="pointer-events-none fixed top-14 right-3 z-50 flex w-96 max-w-[calc(100vw-24px)] flex-col gap-1.5">
+    <div
+      ref={region}
+      popover="manual"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-auto top-14 right-3 m-0 w-96 max-w-[calc(100vw-24px)] flex-col gap-1.5 overflow-visible border-0 bg-transparent p-0 text-text open:flex"
+    >
       {items.map((item) => (
         <ToastCard key={item.id} item={item} />
       ))}
