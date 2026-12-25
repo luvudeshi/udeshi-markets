@@ -45,7 +45,7 @@ def deterministic_exp(x: float) -> float:
     """e**x computed with exactly rounded arithmetic only (within 2 ulps; platform-independent).
 
     Uses x = k*ln(2) + r with |r| <= ln(2)/2, where k*ln(2) is subtracted in two parts so the
-    reduction is exact, then a degree-14 Taylor polynomial for e**r in Horner form, then an exact
+    reduction is exact, then a degree-15 Taylor polynomial for e**r in Horner form, then an exact
     scaling by 2**k. Raises OverflowError above ln(DBL_MAX), like math.exp.
     """
     if math.isnan(x):
