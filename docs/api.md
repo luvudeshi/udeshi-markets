@@ -274,7 +274,7 @@ stored per run, not the full time series.
    | `bars` | `symbol`, the newly closed OHLCV bars, and `omitted`. A jump in simulated time (a step to the end, a fast tick) can close many bars at once: the message carries the newest 1,000 and counts the rest in `omitted`; the history endpoint has them all. |
    | `news` | One published news item (the fields of `GET /api/news`), for subscribed symbols. It comes before the book and trade updates of the same tick. |
    | `event` | Something a visitor did ([Events](#events)): `kind` (the event's own type: `type` names the message), `id`, `time_seconds`, `symbol` and `description`. It comes before everything it caused; market-wide events go to every client. |
-   | `agents` | The leaderboard: every participant, as in `GET /api/agents`. Sent at most once per second of wall time, only when something in it changed, and only for simulations with agents or a market environment. |
+   | `agents` | The leaderboard: every participant, as in `GET /api/agents`. Sent at most once per second of wall time (and once more with the final standings when the run ends), only when something in it changed, and only for simulations with agents or a market environment. |
    | `closed` | The simulation was deleted; the server then closes the socket. |
 
 3. **No silent gaps.** Each client has a bounded buffer, so a slow client cannot stall the
