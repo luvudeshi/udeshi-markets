@@ -1,37 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { defaultInterval, intervalLabel, intervalOptions } from "./intervals";
-import { barStartOf, countPlaced, slotOf, withNewerBars } from "./placement";
-import { ThrottledLoader } from "./ThrottledLoader";
+import type { BarOut } from "@/lib/types";
 
-describe("intervals", () => {
-  it("offers the bar interval and the standard intervals that are whole multiples of it", () => {
-    expect(intervalOptions(1)).toEqual([1, 5, 15, 60, 300]);
-    expect(intervalOptions(5)).toEqual([5, 15, 60, 300]);
-    expect(intervalOptions(0.25)).toEqual([0.25, 1, 5, 15, 60, 300]);
-    expect(intervalOptions(0.1)).toEqual([0.1, 1, 5, 15, 60, 300]); // 0.1 is not exact in binary.
-    expect(intervalOptions(7)).toEqual([7]); // Nothing standard divides by 7 s.
-    expect(intervalOptions(120)).toEqual([120]);
-    expect(intervalOptions(0)).toEqual([]);
-  });
-
-  it("starts at one second when it can", () => {
-    expect(defaultInterval([0.25, 1, 5])).toBe(1);
-    expect(defaultInterval([5, 15])).toBe(5);
-    expect(defaultInterval([])).toBeNull();
-  });
-
-  it("labels intervals", () => {
-    expect([0.25, 1, 15, 60, 300, 7200].map(intervalLabel)).toEqual([
-      "250ms",
-      "1s",
-      "15s",
-      "1m",
-      "5m",
-      "2h",
-    ]);
-  });
-});
+import { BarDrawing, firstChange } from "./drawing";
+import { barStartOf, countPlaced, slotOf, withStreamedNews } from "./placement";
 
 describe("placement", () => {
   const starts = [10, 15, 20, 25]; // 5-second bars; the last one is still open-ended.
@@ -51,19 +23,6 @@ describe("placement", () => {
     expect(slotOf([], 5, 12)).toBeNull();
   });
 
-  it("extends the history with the newer streamed bars only", () => {
-    const bar = (start_seconds: number, close: number) => ({ start_seconds, close });
-    const history = [bar(1, 10), bar(2, 11)];
-    expect(withNewerBars(history, [bar(1, 99), bar(2, 99), bar(3, 12), bar(4, 13)])).toEqual([
-      bar(1, 10),
-      bar(2, 11),
-      bar(3, 12),
-      bar(4, 13),
-    ]);
-    expect(withNewerBars(history, [bar(0, 1)])).toBe(history); // Unchanged: the same array.
-    expect(withNewerBars([], [bar(5, 1)])).toEqual([bar(5, 1)]);
-  });
-
   it("puts news on the loaded bar that contains it, and nowhere else", () => {
     expect(barStartOf(starts, 5, 21)).toBe(20);
     expect(barStartOf(starts, 5, 29.9)).toBe(25);
@@ -73,70 +32,98 @@ describe("placement", () => {
   });
 });
 
-describe("ThrottledLoader", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+function bar(start: number, trades = 1): BarOut {
+  return {
+    start_seconds: start,
+    end_seconds: start + 5,
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: trades,
+    trade_count: trades,
+    vwap: null,
+  };
+}
 
-  function harness() {
-    let calls = 0;
-    const pending: ((value: number) => void)[] = [];
-    const results: number[] = [];
-    const errors: string[] = [];
-    const loader = new ThrottledLoader<number>(
-      () => {
-        calls += 1;
-        return new Promise<number>((resolve) => pending.push(resolve));
-      },
-      1_000,
-      (value) => results.push(value),
-      (error) => errors.push(error.message),
-      () => Date.now(),
-    );
-    return { loader, pending, results, errors, calls: () => calls };
-  }
+/** A chart that records what is asked of it, its right edge ``position`` slots past the newest
+ * bar. */
+function fakeChart(position: number) {
+  const calls: string[] = [];
+  const timeScale = {
+    scrollPosition: () => position,
+    scrollToPosition: (to: number) => calls.push(`scroll ${to}`),
+  };
+  const series = (name: string) => ({
+    update: (point: { time: number }) => calls.push(`${name} update ${point.time}`),
+    setData: (points: unknown[]) => calls.push(`${name} set ${points.length}`),
+  });
+  const target = {
+    chart: { timeScale: () => timeScale },
+    candles: series("candles"),
+    volume: series("volume"),
+  } as unknown as Parameters<BarDrawing["draw"]>[0];
+  return { target, taken: () => calls.splice(0) };
+}
 
-  it("fetches at once, then at most once per interval, folding requests together", async () => {
-    const { loader, pending, results, calls } = harness();
-    loader.request();
-    expect(calls()).toBe(1);
-    loader.request(); // In flight: remembered, not sent.
-    loader.request();
-    expect(calls()).toBe(1);
-    pending[0]?.(1);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(results).toEqual([1]);
-    expect(calls()).toBe(1); // The follow-up waits for the interval.
-    await vi.advanceTimersByTimeAsync(999);
-    expect(calls()).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(calls()).toBe(2);
-    pending[1]?.(2);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(results).toEqual([1, 2]);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(calls()).toBe(2); // Nothing more was asked for.
+describe("withStreamedNews", () => {
+  const news = (time_seconds: number, symbol = "ACME", headline = "up") => ({
+    time_seconds,
+    symbol,
+    headline,
   });
 
-  it("reports failures and discards everything after dispose", async () => {
-    const errors: string[] = [];
-    const results: number[] = [];
-    const failing = new ThrottledLoader<number>(
-      () => Promise.reject(new Error("boom")),
-      1_000,
-      (value) => results.push(value),
-      (error) => errors.push(error.message),
-    );
-    failing.request();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(errors).toEqual(["boom"]);
+  it("adds only what the list does not have", () => {
+    const fetched = [news(1), news(2)];
+    expect(withStreamedNews(fetched, [news(1), news(2)])).toBe(fetched);
+    expect(withStreamedNews(fetched, [news(2), news(2, "NOVA"), news(3)])).toEqual([
+      news(1),
+      news(2),
+      news(2, "NOVA"),
+      news(3),
+    ]);
+    expect(withStreamedNews([], [news(3)])).toEqual([news(3)]);
+  });
+});
 
-    const { loader, pending, results: late, calls } = harness();
-    loader.request();
-    loader.dispose();
-    pending[0]?.(7);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(late).toEqual([]);
-    loader.request();
-    expect(calls()).toBe(1);
+describe("BarDrawing", () => {
+  const drawn = [bar(0), bar(5), bar(10)];
+  const NEWEST_IN_VIEW = 5;
+
+  it("finds the first point an update can express", () => {
+    expect(firstChange(drawn, [...drawn])).toBe(3); // Nothing changed.
+    expect(firstChange(drawn, [bar(0), bar(5), bar(10, 2)])).toBeNull(); // Not the same bars.
+    expect(firstChange(drawn, [...drawn.slice(0, 2), bar(10, 2)])).toBe(2);
+    expect(firstChange(drawn, [...drawn, bar(15)])).toBe(3);
+    expect(firstChange(drawn, [bar(-5), ...drawn])).toBeNull();
+    expect(firstChange(drawn, drawn.slice(0, 2))).toBeNull();
+    expect(firstChange([], drawn)).toBeNull();
+  });
+
+  it("updates the forming bar and appends without setting the data again", () => {
+    const { target, taken } = fakeChart(NEWEST_IN_VIEW);
+    const drawing = new BarDrawing();
+    expect(drawing.draw(target, "ACME|5", drawn)).toBe(true);
+    expect(taken()).toEqual(["candles set 3", "volume set 3"]);
+    expect(drawing.draw(target, "ACME|5", [...drawn.slice(0, 2), bar(10, 2), bar(15)])).toBe(false);
+    expect(taken()).toEqual([
+      "candles update 10",
+      "volume update 10",
+      "candles update 15",
+      "volume update 15",
+    ]);
+    expect(drawing.draw(target, "NOVA|5", drawn)).toBe(true); // Another series.
+    expect(taken()).toEqual(["candles set 3", "volume set 3"]);
+  });
+
+  it("keeps a view of older bars in place when bars arrive on both sides", () => {
+    const { target, taken } = fakeChart(-1);
+    const drawing = new BarDrawing();
+    drawing.draw(target, "ACME|5", drawn);
+    taken();
+    drawing.draw(target, "ACME|5", [bar(-10), bar(-5), ...drawn, bar(15)]);
+    expect(taken()).toEqual(["candles set 6", "volume set 6", "scroll -2"]);
+    drawing.draw(target, "ACME|5", [bar(-15), bar(-10), bar(-5), ...drawn, bar(15)]);
+    expect(taken()).toEqual(["candles set 7", "volume set 7"]); // Older ones only.
   });
 });

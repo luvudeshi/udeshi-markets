@@ -47,18 +47,20 @@ export function barStartOf(
   return starts[slot.index] ?? null;
 }
 
-/**
- * The history, followed by the streamed bars that closed after its last one. Both come from
- * the backend's recorder at the simulation's own bar interval; the stream is simply newer
- * between (throttled) history requests.
- */
-export function withNewerBars<T extends { start_seconds: number }>(
-  history: T[],
-  streamed: readonly T[],
-): T[] {
-  const last = history.at(-1)?.start_seconds ?? Number.NEGATIVE_INFINITY;
-  const newer = streamed.filter((bar) => bar.start_seconds > last);
-  return newer.length === 0 ? history : [...history, ...newer]; // Same array when nothing is new.
+/** The fetched news, then the streamed items it does not have yet. Both are in order of time. */
+export function withStreamedNews<
+  T extends { time_seconds: number; symbol: string; headline: string },
+>(fetched: readonly T[], streamed: readonly T[]): readonly T[] {
+  const last = fetched.at(-1);
+  if (last === undefined) return streamed;
+  const same = (a: T, b: T) =>
+    a.time_seconds === b.time_seconds && a.symbol === b.symbol && a.headline === b.headline;
+  const newer = streamed.filter(
+    (item) =>
+      item.time_seconds > last.time_seconds ||
+      (item.time_seconds === last.time_seconds && !fetched.some((known) => same(known, item))),
+  );
+  return newer.length === 0 ? fetched : [...fetched, ...newer];
 }
 
 /** How many of ``times`` fall on or after the first loaded bar, and so have a place on the

@@ -23,11 +23,21 @@ export function intervalOptions(barIntervalSeconds: number): number[] {
   return [...options].sort((a, b) => a - b);
 }
 
-/** The interval shown first: one second when offered (readable at any speed), else the
- * simulation's own. */
+/** The interval shown first: five seconds when offered (at one second most bars of a calm
+ * market hold no trade or one, and read as scattered dashes), else the simulation's own. The
+ * server falls back in the same way (docs/api.md, "Compact format"). */
+export const DEFAULT_INTERVAL = 5;
+
 export function defaultInterval(options: readonly number[]): number | null {
-  if (options.length === 0) return null;
-  return options.includes(1) ? 1 : (options[0] ?? null);
+  return options.includes(DEFAULT_INTERVAL) ? DEFAULT_INTERVAL : (options[0] ?? null);
+}
+
+/** The interval to show: the one ``chosen`` if this simulation offers it, else the default;
+ * null until its bar interval is known. */
+export function chartInterval(barInterval: number | null, chosen: number | null): number | null {
+  if (barInterval === null) return null;
+  const options = intervalOptions(barInterval);
+  return chosen !== null && options.includes(chosen) ? chosen : defaultInterval(options);
 }
 
 /** 250ms, 1s, 15s, 1m, 5m, 1h. */

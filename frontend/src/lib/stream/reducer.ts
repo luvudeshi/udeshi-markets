@@ -1,52 +1,62 @@
 /**
  * The terminal's market state, built from the stream: a snapshot replaces everything, then each
- * update replaces or appends what it carries. Pure functions, so they are unit-tested directly.
+ * update replaces, merges or appends what it carries. Pure functions, so they are unit-tested
+ * directly.
  *
  * Nothing is computed here. Books, summaries and the leaderboard are taken as the server sent
- * them; trades, bars and news are appended and capped to what the panels show.
+ * them; trades and news are appended and capped to what the panels show, and bars are placed
+ * among those already held (see candles.ts).
  */
 import type { AgentOut, BarOut, MarketOut, NewsOut, OrderBookOut, TradeOut } from "../types";
-import type { SimulationStatus, SnapshotMessage, StreamMessage } from "./messages";
+import { candleKey, withHistory, withStreamed, type Candles } from "./candles";
+import type { FocusSnapshot, SimulationStatus, SnapshotMessage, StreamMessage } from "./messages";
 
 export const TRADES_KEPT = 200;
-export const BARS_KEPT = 2_000;
 export const NEWS_KEPT = 200;
 
 export interface MarketState {
   symbol: string;
   market: MarketOut;
+  /** Live for the symbol being looked at; for the others, as it was when they last were (no
+   * levels if they never were). */
   book: OrderBookOut;
   /** Most recent trades, oldest first. */
   trades: TradeOut[];
-  /** Most recent closed bars at the simulation's bar interval, oldest first. */
-  bars: BarOut[];
-  /** Bars the stream skipped after a jump in time (the history endpoint has them). */
-  barsOmitted: number;
-  /** Incremented whenever bars close, so a chart knows to refresh its history. */
-  barsRevision: number;
 }
 
 export interface StreamState {
   status: SimulationStatus | null;
+  /** The simulation's own bar interval, in seconds. */
+  barInterval: number | null;
   /** Instrument order, as in the snapshot. */
   symbols: string[];
   markets: Record<string, MarketState>;
+  /** Bars by symbol and interval (`candleKey`), for everything looked at in this run. */
+  candles: Record<string, Candles>;
+  /** Which of them the stream is keeping current (`candleKey`). */
+  focused: string | null;
   agents: AgentOut[];
   /** Most recent news, oldest first. */
   news: NewsOut[];
   /** Snapshots received: one per connection, plus one after every reset or resync. */
   snapshots: number;
+  /** Which run of the simulation this is (a reset starts another). */
+  run: number;
   /** The simulation was deleted on the server. */
   closed: boolean;
 }
 
 export const EMPTY_STREAM: StreamState = {
   status: null,
+  barInterval: null,
   symbols: [],
   markets: {},
+  candles: {},
+  focused: null,
   agents: [],
   news: [],
   snapshots: 0,
+  run: 0,
   closed: false,
 };
 
@@ -54,28 +64,64 @@ function tail<T>(items: T[], limit: number): T[] {
   return items.length > limit ? items.slice(items.length - limit) : items;
 }
 
-function fromSnapshot(message: SnapshotMessage, snapshots: number): StreamState {
+/** A book nobody has looked at yet: its best prices, from the market's summary. */
+function unseenBook(market: MarketOut, time_seconds: number): OrderBookOut {
+  const { symbol, best_bid, best_ask, midprice, spread } = market;
+  return { symbol, time_seconds, bids: [], asks: [], best_bid, best_ask, midprice, spread };
+}
+
+function fromSnapshot(state: StreamState, message: SnapshotMessage): StreamState {
+  const status = message.simulation;
+  const sameRun = state.status?.id === status.id && state.run === message.run;
   const markets: Record<string, MarketState> = {};
-  for (const entry of message.markets) {
-    markets[entry.symbol] = {
-      symbol: entry.symbol,
-      market: entry.market,
-      book: entry.book,
-      trades: tail(entry.trades, TRADES_KEPT),
-      bars: tail(entry.bars, BARS_KEPT),
-      barsOmitted: 0,
-      barsRevision: 0,
-    };
+  for (const { symbol, market, trades } of message.markets) {
+    const book =
+      (sameRun ? state.markets[symbol]?.book : undefined) ??
+      unseenBook(market, status.time_seconds);
+    markets[symbol] = { symbol, market, book, trades: tail(trades, TRADES_KEPT) };
   }
-  return {
-    status: message.simulation,
+  const next: StreamState = {
+    status,
+    barInterval: message.bar_interval_seconds,
     symbols: message.markets.map((entry) => entry.symbol),
     markets,
+    candles: sameRun ? state.candles : {},
+    focused: null,
     agents: message.agents,
     news: tail(message.news, NEWS_KEPT),
-    snapshots,
+    snapshots: state.snapshots + 1,
+    run: message.run,
     closed: false,
   };
+  return withFocus(next, message.focus);
+}
+
+function withFocus(state: StreamState, focus: FocusSnapshot): StreamState {
+  const { symbol, interval_seconds, book, bars } = focus;
+  const looked = withMarket(state, symbol, (market) => ({ ...market, book }));
+  const focused = candleKey(symbol, interval_seconds);
+  return { ...withBars(looked, symbol, interval_seconds, bars), focused };
+}
+
+function withBars(state: StreamState, symbol: string, interval: number, bars: BarOut[]) {
+  if (state.markets[symbol] === undefined) return state;
+  const key = candleKey(symbol, interval);
+  const candles = withStreamed(state.candles[key], bars, interval);
+  return { ...state, candles: { ...state.candles, [key]: candles } };
+}
+
+/** Adds the history endpoint's answer for one series, unless it is about another run. */
+export function addHistory(
+  state: StreamState,
+  run: number,
+  symbol: string,
+  interval: number,
+  bars: BarOut[],
+): StreamState {
+  if (state.run !== run || state.markets[symbol] === undefined) return state;
+  const key = candleKey(symbol, interval);
+  const candles = withHistory(state.candles[key], bars, interval);
+  return { ...state, candles: { ...state.candles, [key]: candles } };
 }
 
 /** Applies ``update`` to one market; a symbol the snapshot did not include is ignored. */
@@ -92,18 +138,24 @@ function withMarket(
 export function reduce(state: StreamState, message: StreamMessage): StreamState {
   switch (message.type) {
     case "snapshot":
-      return fromSnapshot(message, state.snapshots + 1);
+      return fromSnapshot(state, message);
+    case "focus":
+      return withFocus(state, message);
     case "simulation": {
-      const { type, ...status } = message;
-      return { ...state, status };
+      if (state.status === null) return state; // Changes mean nothing before a snapshot.
+      const { type, ...changes } = message;
+      return { ...state, status: { ...state.status, ...changes } };
     }
     case "book": {
       const { type, ...book } = message;
       return withMarket(state, book.symbol, (market) => ({ ...market, book }));
     }
     case "market": {
-      const { type, ...summary } = message;
-      return withMarket(state, summary.symbol, (market) => ({ ...market, market: summary }));
+      const { type, ...changes } = message;
+      return withMarket(state, changes.symbol, (market) => ({
+        ...market,
+        market: { ...market.market, ...changes },
+      }));
     }
     case "trades":
       return withMarket(state, message.symbol, (market) => ({
@@ -111,18 +163,19 @@ export function reduce(state: StreamState, message: StreamMessage): StreamState 
         trades: tail([...market.trades, ...message.trades], TRADES_KEPT),
       }));
     case "bars":
-      return withMarket(state, message.symbol, (market) => ({
-        ...market,
-        bars: tail([...market.bars, ...message.bars], BARS_KEPT),
-        barsOmitted: market.barsOmitted + message.omitted,
-        barsRevision: market.barsRevision + 1,
-      }));
+      return withBars(state, message.symbol, message.interval_seconds, message.bars);
     case "news": {
       const { type, ...item } = message;
       return { ...state, news: tail([...state.news, item], NEWS_KEPT) };
     }
-    case "agents":
-      return { ...state, agents: message.agents };
+    case "agents": {
+      const changes = new Map(message.agents.map((agent) => [agent.id, agent]));
+      const agents = state.agents.map((agent) => {
+        const changed = changes.get(agent.id);
+        return changed === undefined ? agent : { ...agent, ...changed };
+      });
+      return { ...state, agents };
+    }
     case "closed":
       return { ...state, closed: true };
   }

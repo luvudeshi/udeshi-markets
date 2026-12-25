@@ -7,6 +7,7 @@ import type { Lifecycle } from "@/lib/api";
 import { useApi } from "@/lib/api-context";
 import { fmtSimTime } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
+import { loadSimulations, useSimulation, useSimulations } from "@/lib/simulations";
 import type { SimulationStatus } from "@/lib/stream/messages";
 import { useTerminal } from "@/lib/stream/store";
 import type { SimulationState } from "@/lib/types";
@@ -85,16 +86,17 @@ function SimulationPicker({
   const version = useControls((store) => store.listVersion);
   const [confirming, setConfirming] = useState(false);
   const [busy, run] = useAction();
-  const {
-    data: simulations,
-    error: listError,
-    refresh,
-  } = usePoll(
-    "simulations",
-    () => api.listSimulations(),
-    null,
-    `${version}:${simulationId ?? ""}:${state ?? ""}`,
-  );
+  const { list: simulations, listError } = useSimulations();
+  usePoll("simulations", () => loadSimulations(api), null, version);
+  // The list held says something else about the selected simulation: it is out of date.
+  const entry = simulations?.find((simulation) => simulation.id === simulationId);
+  const outdated =
+    simulations !== undefined && state !== undefined && entry?.state !== state
+      ? `${simulationId}:${state}`
+      : null;
+  useEffect(() => {
+    if (outdated !== null) loadSimulations(api).catch(console.error);
+  }, [api, outdated]);
 
   useEffect(() => {
     if (!confirming) return;
@@ -102,7 +104,7 @@ function SimulationPicker({
     return () => clearTimeout(timer);
   }, [confirming]);
 
-  const listed = simulations?.some((simulation) => simulation.id === simulationId) ?? false;
+  const listed = entry !== undefined;
   const remove = (id: string) =>
     run(async () => {
       setConfirming(false);
@@ -121,7 +123,7 @@ function SimulationPicker({
           aria-label="Simulation"
           data-testid="sim-picker"
           value={simulationId ?? ""}
-          onFocus={refresh}
+          onFocus={() => loadSimulations(api).catch(console.error)}
           onChange={(event) => useTerminal.getState().setSimulation(event.target.value || null)}
           className={`h-6 text-[11px] ${listError === null ? "" : "border-ask/70"}`}
           title={
@@ -258,14 +260,7 @@ export function SimulationControls() {
   // A status from another simulation can linger until the new stream's snapshot arrives.
   const status = stored !== null && stored.id === simulationId ? stored : null;
   const [busy, run] = useAction();
-  const { data: details, error: detailsError } = usePoll(
-    simulationId === null ? null : `simulation:${simulationId}`,
-    () =>
-      simulationId === null
-        ? Promise.reject(new Error("no simulation selected"))
-        : api.getSimulation(simulationId),
-    null,
-  );
+  const { data: details, error: detailsError } = useSimulation(api, simulationId);
 
   const act = (id: string, action: Action) =>
     run(() => (action === "step" ? api.step(id, STEP_EVENTS) : api.lifecycle(id, action)));

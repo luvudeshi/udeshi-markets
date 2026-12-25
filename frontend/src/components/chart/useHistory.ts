@@ -1,74 +1,63 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useApi } from "@/lib/api-context";
-import type { BarOut } from "@/lib/types";
+import { candleKey, missingHistory } from "@/lib/stream/candles";
+import { useTerminal } from "@/lib/stream/store";
+import { useAwake } from "@/lib/visibility";
 
-import { ThrottledLoader } from "./ThrottledLoader";
-
-/** Bars per request: the endpoint aggregates only the tail it returns. */
+/** Most bars per request: the endpoint aggregates only the tail it returns. */
 export const HISTORY_LIMIT = 500;
-/** At most one history request per second, however fast bars close. */
-export const MIN_REFRESH_MS = 1_000;
-
-export interface History {
-  /** Which simulation, symbol and interval the bars belong to. */
-  key: string | null;
-  /** Closed bars, oldest first; null until the first response for this key. */
-  bars: BarOut[] | null;
-  error: Error | null;
-}
+const RETRY_MS = 5_000;
 
 /**
- * The backend's OHLCV history for one symbol at one interval. Loaded when the key changes, and
- * again (throttled) whenever ``revision`` changes, which the caller bumps when bars close or a
- * new snapshot arrives. A response for an earlier key is never shown for a later one.
+ * Fetches the bars of one symbol at one interval that the stream does not bring into the store: the older ones,
+ * once, and those missed while disconnected. The stream does the rest, so a chart that is being
+ * watched asks for nothing. A failure is retried; the error is returned until one succeeds.
  */
-export function useHistory(
-  simulationId: string | null,
-  symbol: string | null,
-  interval: number | null,
-  revision: string,
-): History {
+export function useHistory(symbol: string | null, interval: number | null): Error | null {
   const api = useApi();
-  const [state, setState] = useState<History>({ key: null, bars: null, error: null });
-  const loader = useRef<ThrottledLoader<BarOut[]> | null>(null);
-  const key =
-    simulationId === null || symbol === null || interval === null
+  const awake = useAwake();
+  const simulationId = useTerminal((state) => state.simulationId);
+  const run = useTerminal((state) => state.run);
+  const missing = useTerminal((state) =>
+    symbol === null || interval === null
       ? null
-      : `${simulationId}|${symbol}|${interval}`;
+      : missingHistory(state.candles[candleKey(symbol, interval)]),
+  );
+  const [failure, setFailure] = useState<{ key: string; error: Error } | null>(null);
+  const key = `${simulationId}|${run}|${symbol}|${interval}|${missing}`;
 
   useEffect(() => {
     if (simulationId === null || symbol === null || interval === null) return;
-    const current = `${simulationId}|${symbol}|${interval}`;
-    const created = new ThrottledLoader(
-      () => api.history(simulationId, symbol, interval, HISTORY_LIMIT),
-      MIN_REFRESH_MS,
-      (bars) => setState({ key: current, bars, error: null }),
-      (error) => {
+    if (missing === null || !awake) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const after = missing.startsWith("after|") ? Number(missing.split("|")[1]) : undefined;
+    const load = async () => {
+      try {
+        const bars = await api.history(simulationId, symbol, interval, {
+          limit: HISTORY_LIMIT,
+          after,
+        });
+        if (cancelled) return;
+        setFailure(null);
+        useTerminal.getState().addHistory(run, { symbol, interval }, bars);
+      } catch (caught) {
+        if (cancelled) return;
+        const error = caught instanceof Error ? caught : new Error(String(caught));
         console.error(`history of ${symbol} at ${interval}s failed`, error);
-        setState((previous) => ({
-          key: current,
-          bars: previous.key === current ? previous.bars : null,
-          error,
-        }));
-      },
-    );
-    loader.current = created;
-    created.request();
-    return () => {
-      created.dispose();
-      if (loader.current === created) loader.current = null;
+        setFailure({ key, error });
+        timer = setTimeout(load, RETRY_MS);
+      }
     };
-  }, [api, simulationId, symbol, interval]);
+    void load();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [api, awake, simulationId, run, symbol, interval, missing, key]);
 
-  const seen = useRef(revision);
-  useEffect(() => {
-    if (seen.current === revision) return;
-    seen.current = revision;
-    loader.current?.request();
-  }, [revision]);
-
-  return state.key === key ? state : { key, bars: null, error: null };
+  return failure?.key === key ? failure.error : null;
 }

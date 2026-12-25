@@ -15,6 +15,7 @@ import {
   signClass,
 } from "@/lib/format";
 import { useMoment, usePoll } from "@/lib/hooks";
+import { loadSimulation } from "@/lib/simulations";
 import { useTerminal } from "@/lib/stream/store";
 import type { AnalyticsOut, MarketOut } from "@/lib/types";
 
@@ -49,9 +50,11 @@ export function MarketOverview({ className = "" }: { className?: string }) {
     running ? ANALYTICS_MS : null,
     moment,
   );
+  // The totals. While running, details another panel has just received will do.
+  const connected = useTerminal((state) => state.status !== null);
   const simulation = usePoll(
-    simulationId,
-    () => api.getSimulation(simulationId ?? ""),
+    connected ? simulationId : null,
+    () => loadSimulation(api, simulationId ?? "", running ? SUMMARY_MS / 2 : 0),
     running ? SUMMARY_MS : null,
     moment,
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentOut, BarOut, MarketOut, NewsOut, OrderBookOut, TradeOut } from "../types";
+import { candleKey } from "./candles";
 import type { SnapshotMessage, StreamMessage } from "./messages";
 import { EMPTY_STREAM, NEWS_KEPT, TRADES_KEPT, reduce, reduceAll } from "./reducer";
 
@@ -81,6 +82,8 @@ const news: NewsOut = {
 function snapshot(overrides: Partial<SnapshotMessage> = {}): SnapshotMessage {
   return {
     type: "snapshot",
+    run: 0,
+    bar_interval_seconds: 1,
     simulation: {
       id: "s1",
       state: "running",
@@ -92,19 +95,16 @@ function snapshot(overrides: Partial<SnapshotMessage> = {}): SnapshotMessage {
     markets: [
       {
         symbol: "ACME",
-        book: book("ACME", 99),
         market: market("ACME", null),
         trades: [trade(1)],
-        bars: [bar(0)],
       },
       {
         symbol: "NOVA",
-        book: book("NOVA", null),
-        market: market("NOVA", null),
+        market: { ...market("NOVA", null), best_bid: 50 },
         trades: [],
-        bars: [],
       },
     ],
+    focus: { symbol: "ACME", interval_seconds: 1, book: book("ACME", 99), bars: [bar(0)] },
     agents: [],
     news: [],
     ...overrides,
@@ -118,10 +118,13 @@ describe("reduce", () => {
     expect(state.status?.state).toBe("running");
     expect(state.markets.ACME?.trades).toEqual([trade(1)]);
     expect(state.snapshots).toBe(1);
+    expect(state.markets.ACME?.book).toEqual(book("ACME", 99));
+    // Nobody has looked at NOVA: its best prices are known, its levels are not.
+    expect(state.markets.NOVA?.book).toMatchObject({ best_bid: 50, bids: [], asks: [] });
 
     // A later snapshot (after a reset, or a resync) drops what came before it.
     const after = reduceAll(state, [
-      { type: "trades", symbol: "ACME", trades: [trade(2)], omitted: 0 },
+      { type: "trades", symbol: "ACME", trades: [trade(2)] },
       snapshot({ markets: [] }),
     ]);
     expect(after.symbols).toEqual([]);
@@ -134,32 +137,55 @@ describe("reduce", () => {
     const messages: StreamMessage[] = [
       { type: "book", ...book("ACME", 98) },
       { type: "market", ...market("ACME", 99.5) },
-      { type: "trades", symbol: "ACME", trades: [trade(2), trade(3)], omitted: 0 },
-      { type: "bars", symbol: "ACME", bars: [bar(1), bar(2)], omitted: 4 },
+      { type: "trades", symbol: "ACME", trades: [trade(2), trade(3)] },
+      { type: "bars", symbol: "ACME", interval_seconds: 1, bars: [bar(1), bar(2)] },
     ];
     const state = reduceAll(start, messages);
     const acme = state.markets.ACME;
     expect(acme?.book).toEqual(book("ACME", 98)); // Stored without the message's type.
     expect(acme?.market.last_price).toBe(99.5);
     expect(acme?.trades.map((t) => t.trade_id)).toEqual([1, 2, 3]);
-    expect(acme?.bars.map((b) => b.start_seconds)).toEqual([0, 1, 2]);
-    expect(acme?.barsOmitted).toBe(4);
-    expect(acme?.barsRevision).toBe(1);
+    const candles = state.candles[candleKey("ACME", 1)];
+    expect(candles?.bars.map((b) => b.start_seconds)).toEqual([0, 1, 2]);
     expect(state.markets.NOVA).toBe(start.markets.NOVA); // Untouched, same object.
+  });
+
+  it("merges changes into what it holds", () => {
+    const start = reduce(EMPTY_STREAM, snapshot());
+    const state = reduceAll(start, [
+      { type: "simulation", time_seconds: 5 },
+      { type: "market", symbol: "ACME", last_price: 101 },
+    ]);
+    expect(state.status).toEqual({ ...start.status, time_seconds: 5 });
+    expect(state.markets.ACME?.market).toEqual({ ...market("ACME", 101) });
+    // Changes to a state that never arrived mean nothing.
+    expect(reduce(EMPTY_STREAM, { type: "simulation", time_seconds: 5 })).toBe(EMPTY_STREAM);
+  });
+
+  it("keeps the last book of a symbol no longer looked at, and takes the new focus's", () => {
+    const start = reduce(EMPTY_STREAM, snapshot());
+    const focus = { symbol: "NOVA", interval_seconds: 5, book: book("NOVA", 51), bars: [bar(0)] };
+    const state = reduce(start, { type: "focus", ...focus });
+    expect(state.markets.NOVA?.book).toEqual(book("NOVA", 51));
+    expect(state.markets.ACME?.book).toEqual(book("ACME", 99));
+    expect(state.focused).toBe(candleKey("NOVA", 5));
+    const again = reduce(state, snapshot()); // A reconnection within the same run.
+    expect(again.markets.NOVA?.book).toEqual(book("NOVA", 51));
+    const reset = reduce(state, snapshot({ run: 1 }));
+    expect(reset.markets.NOVA?.book.bids).toEqual([]);
+    expect(Object.keys(reset.candles)).toEqual([candleKey("ACME", 1)]);
   });
 
   it("ignores updates for symbols the snapshot did not include", () => {
     const start = reduce(EMPTY_STREAM, snapshot());
     expect(reduce(start, { type: "book", ...book("ZZZ", 1) })).toBe(start);
-    expect(reduce(start, { type: "trades", symbol: "ZZZ", trades: [trade(9)], omitted: 0 })).toBe(
-      start,
-    );
+    expect(reduce(start, { type: "trades", symbol: "ZZZ", trades: [trade(9)] })).toBe(start);
   });
 
   it("keeps only the most recent trades and news", () => {
     const start = reduce(EMPTY_STREAM, snapshot());
     const many = Array.from({ length: TRADES_KEPT + 50 }, (_, i) => trade(i + 2));
-    const state = reduce(start, { type: "trades", symbol: "ACME", trades: many, omitted: 0 });
+    const state = reduce(start, { type: "trades", symbol: "ACME", trades: many });
     const ids = state.markets.ACME?.trades.map((t) => t.trade_id) ?? [];
     expect(ids).toHaveLength(TRADES_KEPT);
     expect(ids.at(-1)).toBe(TRADES_KEPT + 51);
@@ -193,7 +219,7 @@ describe("reduce", () => {
         filled_quantity: 0,
       },
     ];
-    const state = reduceAll(reduce(EMPTY_STREAM, snapshot()), [
+    const state = reduceAll(reduce(EMPTY_STREAM, snapshot({ agents })), [
       {
         type: "simulation",
         id: "s1",
@@ -203,7 +229,7 @@ describe("reduce", () => {
         speed: 5,
         error: null,
       },
-      { type: "agents", agents },
+      { type: "agents", agents: [{ id: 1, trades: 3 }] },
       { type: "closed" },
     ]);
     expect(state.status).toEqual({
@@ -214,7 +240,7 @@ describe("reduce", () => {
       speed: 5,
       error: null,
     });
-    expect(state.agents).toBe(agents);
+    expect(state.agents).toEqual([{ ...agents[0], trades: 3 }]);
     expect(state.closed).toBe(true);
   });
 });
